@@ -1,0 +1,4 @@
+-keep class org.drinkless.tdlib.** { *; }
+-keep class io.github.tdlibandroid.** { *; }
+-dontwarn org.drinkless.tdlib.**
+-dontwarn io.github.tdlibandroid.**

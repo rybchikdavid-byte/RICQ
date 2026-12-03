@@ -1,0 +1,6 @@
+# RICQ keys — fill these and keep the file private.
+# Gradle also reads the same names from environment variables (used by GitHub Actions).
+SUPABASE_URL=
+SUPABASE_ANON_KEY=
+TELEGRAM_API_ID=
+TELEGRAM_API_HASH=
