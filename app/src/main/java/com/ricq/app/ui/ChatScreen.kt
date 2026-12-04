@@ -1,9 +1,11 @@
 package com.ricq.app.ui
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.media.MediaPlayer
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -30,8 +32,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Mic
@@ -69,37 +73,73 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.FileProvider
 import coil.compose.AsyncImage
 import com.ricq.app.AppController
 import com.ricq.app.Screen
-import com.ricq.app.data.ChatTarget
 import com.ricq.app.data.MediaTools
-import com.ricq.app.data.Message
-import com.ricq.app.data.RicqException
-import com.ricq.app.data.userMessage
+import com.ricq.app.data.TgMessageItem
+import com.ricq.app.data.TelegramManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.UUID
+import java.io.File
+
+private sealed interface ChatEntry {
+    data class Day(val label: String, val key: String) : ChatEntry
+    data class Message(val item: TgMessageItem) : ChatEntry
+}
+
+private fun buildEntries(messages: List<TgMessageItem>): List<ChatEntry> {
+    val result = ArrayList<ChatEntry>(messages.size + 4)
+    var lastDay = ""
+    for (message in messages) {
+        val day = formatTgDay(message.date)
+        if (day != lastDay) {
+            result.add(ChatEntry.Day(day, "day_${message.date / 86400}"))
+            lastDay = day
+        }
+        result.add(ChatEntry.Message(message))
+    }
+    return result
+}
 
 @Composable
-fun ChatScreen(controller: AppController, target: ChatTarget) {
+fun ChatScreen(controller: AppController, target: Screen.Chat) {
+    val manager = controller.telegram
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val listState = rememberLazyListState()
 
-    var messages by remember { mutableStateOf<List<Message>>(emptyList()) }
+    var messages by remember { mutableStateOf<List<TgMessageItem>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var input by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     var showAttach by remember { mutableStateOf(false) }
     var showCall by remember { mutableStateOf(false) }
-    var viewerUrl by remember { mutableStateOf<String?>(null) }
+    var viewerPath by remember { mutableStateOf<String?>(null) }
     var recording by remember { mutableStateOf(false) }
     var recordSeconds by remember { mutableStateOf(0) }
+    var lastMarked by remember { mutableStateOf(0L) }
+
+    DisposableEffect(target.id) {
+        controller.activeChatId = target.id
+        onDispose {
+            if (controller.activeChatId == target.id) controller.activeChatId = null
+            controller.recorder.cancel()
+        }
+    }
+
+    fun reload() {
+        scope.launch {
+            val fresh = manager.loadMessages(target.id, target.isGroup)
+            if (fresh.isNotEmpty()) messages = fresh
+            error = manager.error.value
+        }
+    }
 
     fun sendText() {
         val text = input.trim()
@@ -107,52 +147,42 @@ fun ChatScreen(controller: AppController, target: ChatTarget) {
         sending = true
         input = ""
         scope.launch {
-            try {
-                val message = controller.ricq?.send(target.id, "text", text = text)
-                if (message != null) {
-                    messages = (messages + message)
-                        .distinctBy { it.id }
-                        .sortedBy { it.createdAt }
-                    controller.sounds.sent()
-                    error = null
-                }
-            } catch (e: Exception) {
-                error = userMessage(e)
+            val ok = manager.sendText(target.id, text)
+            sending = false
+            if (ok) {
+                controller.sounds.sent()
+                reload()
+            } else {
+                error = manager.error.value
                 if (input.isBlank()) input = text
-            } finally {
-                sending = false
             }
         }
     }
 
-    fun uploadImage(uri: Uri) {
+    fun uploadPhoto(uri: Uri) {
+        if (sending) return
         scope.launch {
             sending = true
             try {
-                val bytes = withContext(Dispatchers.IO) {
-                    MediaTools.chatImageBytes(context, uri)
-                } ?: throw RicqException("image", "Не удалось прочитать фото.")
-                val name = withContext(Dispatchers.IO) { MediaTools.fileName(context, uri) }
-                val url = controller.api.upload(
-                    "ricq-media",
-                    "media_${UUID.randomUUID()}.jpg",
-                    bytes,
-                    "image/jpeg",
-                )
-                val message = controller.ricq?.send(
-                    target.id,
-                    "image",
-                    mediaUrl = url,
-                    mediaName = name,
-                    mediaMime = "image/jpeg",
-                )
-                if (message != null) {
-                    messages = (messages + message).distinctBy { it.id }.sortedBy { it.createdAt }
-                    controller.sounds.sent()
+                val bytes = withContext(Dispatchers.IO) { MediaTools.chatImageBytes(context, uri) }
+                    ?: throw IllegalStateException("Не удалось прочитать фото.")
+                val file = withContext(Dispatchers.IO) {
+                    MediaTools.tempFile(
+                        context,
+                        bytes,
+                        "photo_${System.currentTimeMillis()}.jpg",
+                    )
                 }
-                error = null
+                val ok = manager.sendFile(target.id, file, "image/jpeg")
+                file.delete()
+                if (ok) {
+                    controller.sounds.sent()
+                    reload()
+                } else {
+                    error = manager.error.value
+                }
             } catch (e: Exception) {
-                error = userMessage(e)
+                error = e.message ?: "Не удалось отправить фото"
             } finally {
                 sending = false
             }
@@ -160,67 +190,45 @@ fun ChatScreen(controller: AppController, target: ChatTarget) {
     }
 
     fun uploadFile(uri: Uri) {
+        if (sending) return
         scope.launch {
             sending = true
             try {
                 val mime = withContext(Dispatchers.IO) { MediaTools.mime(context, uri) }
                 val name = withContext(Dispatchers.IO) { MediaTools.fileName(context, uri) }
-                val bytes = withContext(Dispatchers.IO) { MediaTools.readBytes(context, uri) }
-                    ?: throw RicqException("file", "Файл больше 25 МБ или не читается.")
-                val extension = name.substringAfterLast('.', "").take(8)
-                val objectName = "media_${UUID.randomUUID()}" + if (extension.isBlank()) "" else ".$extension"
-                val url = controller.api.upload("ricq-media", objectName, bytes, mime)
-                val kind = when {
-                    mime.startsWith("video/") -> "video"
-                    mime.startsWith("audio/") -> "audio"
-                    else -> "file"
-                }
-                val message = controller.ricq?.send(
-                    target.id,
-                    kind,
-                    mediaUrl = url,
-                    mediaName = name,
-                    mediaMime = mime,
-                )
-                if (message != null) {
-                    messages = (messages + message).distinctBy { it.id }.sortedBy { it.createdAt }
+                val bytes = withContext(Dispatchers.IO) {
+                    MediaTools.readBytes(context, uri, 25 * 1024 * 1024)
+                } ?: throw IllegalStateException("Файл больше 25 МБ или не читается.")
+                val file = withContext(Dispatchers.IO) { MediaTools.tempFile(context, bytes, name) }
+                val ok = manager.sendFile(target.id, file, mime)
+                file.delete()
+                if (ok) {
                     controller.sounds.sent()
+                    reload()
+                } else {
+                    error = manager.error.value
                 }
-                error = null
             } catch (e: Exception) {
-                error = userMessage(e)
+                error = e.message ?: "Не удалось отправить файл"
             } finally {
                 sending = false
             }
         }
     }
 
-    fun uploadVoice(file: java.io.File, seconds: Int) {
+    fun uploadVoice(file: File, seconds: Int) {
         scope.launch {
             sending = true
             try {
-                val bytes = withContext(Dispatchers.IO) { file.readBytes() }
-                val url = controller.api.upload(
-                    "ricq-media",
-                    "voice_${UUID.randomUUID()}.m4a",
-                    bytes,
-                    "audio/mp4",
-                )
-                val message = controller.ricq?.send(
-                    target.id,
-                    "audio",
-                    mediaUrl = url,
-                    mediaName = "voice.m4a",
-                    mediaMime = "audio/mp4",
-                    mediaDuration = seconds,
-                )
-                if (message != null) {
-                    messages = (messages + message).distinctBy { it.id }.sortedBy { it.createdAt }
+                val ok = manager.sendFile(target.id, file, "audio/mp4", duration = seconds)
+                if (ok) {
                     controller.sounds.sent()
+                    reload()
+                } else {
+                    error = manager.error.value
                 }
-                error = null
             } catch (e: Exception) {
-                error = userMessage(e)
+                error = e.message ?: "Не удалось отправить голосовое"
             } finally {
                 sending = false
                 file.delete()
@@ -230,7 +238,7 @@ fun ChatScreen(controller: AppController, target: ChatTarget) {
 
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent(),
-    ) { uri -> if (uri != null) uploadImage(uri) }
+    ) { uri -> if (uri != null) uploadPhoto(uri) }
 
     val filePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent(),
@@ -262,26 +270,21 @@ fun ChatScreen(controller: AppController, target: ChatTarget) {
     }
 
     LaunchedEffect(target.id) {
-        controller.ricq?.let { runCatching { it.markRead(target.id) } }
-        var firstLoad = true
+        var first = true
         while (isActive) {
-            try {
-                val fresh = controller.ricq?.messages(target.id).orEmpty()
-                val known = messages.map { it.id }.toSet()
-                val incoming = !firstLoad && fresh.any { it.id !in known && !it.mine }
-                if (fresh.isNotEmpty()) {
-                    val merged = (messages + fresh)
-                        .distinctBy { it.id }
-                        .sortedBy { it.createdAt }
-                    if (merged != messages) messages = merged
-                    if (incoming) controller.sounds.incoming()
-                }
-                firstLoad = false
+            val fresh = manager.loadMessages(target.id, target.isGroup)
+            if (fresh.isNotEmpty()) {
+                messages = fresh
+            }
+            if (first) {
                 loading = false
-                error = null
-                runCatching { controller.ricq?.markRead(target.id) }
-            } catch (e: Exception) {
-                if (messages.isEmpty()) error = userMessage(e)
+                first = false
+            }
+            error = manager.error.value
+            val newest = fresh.lastOrNull()?.id ?: 0L
+            if (newest > lastMarked) {
+                lastMarked = newest
+                manager.markRead(target.id, fresh.takeLast(40).map { it.id })
             }
             delay(2000)
         }
@@ -289,7 +292,7 @@ fun ChatScreen(controller: AppController, target: ChatTarget) {
 
     LaunchedEffect(messages.lastOrNull()?.id) {
         if (messages.isNotEmpty()) {
-            listState.animateScrollToItem(0)
+            runCatching { listState.animateScrollToItem(0) }
         }
     }
 
@@ -300,9 +303,7 @@ fun ChatScreen(controller: AppController, target: ChatTarget) {
         }
     }
 
-    DisposableEffect(Unit) {
-        onDispose { controller.recorder.cancel() }
-    }
+    val entries = remember(messages) { buildEntries(messages) }
 
     Column(
         modifier = Modifier
@@ -310,16 +311,43 @@ fun ChatScreen(controller: AppController, target: ChatTarget) {
             .background(Color.White)
             .imePadding(),
     ) {
-        RicqTopBar(
-            title = target.title,
-            subtitle = target.uin?.let { "UIN $it" } ?: "личный чат",
-            onBack = { controller.screen = Screen.Home },
-            actions = {
+        Surface(color = Color.White, shadowElevation = 1.dp) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(64.dp)
+                    .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = { controller.leaveChat() }) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Назад",
+                        tint = RicqInk,
+                    )
+                }
+                TgAvatar(manager, target.photoId, target.title, size = 42.dp)
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = target.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = RicqInk,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = if (target.isGroup) "Группа в Telegram" else "Telegram",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = RicqMuted,
+                        fontSize = 12.sp,
+                    )
+                }
                 IconButton(onClick = { showCall = true }) {
                     Icon(Icons.Default.Call, contentDescription = "Позвонить", tint = RicqGreen)
                 }
-            },
-        )
+            }
+        }
 
         Box(Modifier.weight(1f)) {
             LazyColumn(
@@ -328,14 +356,38 @@ fun ChatScreen(controller: AppController, target: ChatTarget) {
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(vertical = 8.dp),
             ) {
-                items(messages.asReversed(), key = { it.id }) { message ->
-                    MessageBubble(message) { url -> viewerUrl = url }
+                items(
+                    items = entries.asReversed(),
+                    key = { entry ->
+                        when (entry) {
+                            is ChatEntry.Day -> entry.key
+                            is ChatEntry.Message -> "m_${entry.item.id}"
+                        }
+                    },
+                ) { entry ->
+                    when (entry) {
+                        is ChatEntry.Day -> DayChip(entry.label)
+                        is ChatEntry.Message -> MessageBubble(
+                            controller = controller,
+                            target = target,
+                            message = entry.item,
+                            onImage = { path -> viewerPath = path },
+                        )
+                    }
                 }
             }
 
             if (loading && messages.isEmpty()) {
                 CircularProgressIndicator(
                     color = RicqGreen,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            }
+
+            if (!loading && messages.isEmpty()) {
+                EmptyState(
+                    title = "Начните разговор",
+                    text = "Сообщения, фото и голосовые идут через Telegram.",
                     modifier = Modifier.align(Alignment.Center),
                 )
             }
@@ -371,11 +423,9 @@ fun ChatScreen(controller: AppController, target: ChatTarget) {
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.weight(1f),
                 )
-                Text(
-                    text = "Нажмите ■ чтобы отправить",
-                    color = RicqMuted,
-                    fontSize = 11.sp,
-                )
+                TextButton(onClick = { toggleRecording() }) {
+                    Text("Отправить", color = RicqRed)
+                }
             }
         }
 
@@ -383,10 +433,10 @@ fun ChatScreen(controller: AppController, target: ChatTarget) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.Bottom,
             ) {
-                IconButton(onClick = { showAttach = true }) {
+                IconButton(onClick = { showAttach = true }, enabled = !sending) {
                     Icon(Icons.Default.AttachFile, contentDescription = "Прикрепить", tint = RicqGreen)
                 }
                 OutlinedTextField(
@@ -400,12 +450,9 @@ fun ChatScreen(controller: AppController, target: ChatTarget) {
                     maxLines = 5,
                     shape = RoundedCornerShape(24.dp),
                 )
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(4.dp))
                 if (input.isNotBlank() && !recording) {
-                    IconButton(
-                        onClick = { sendText() },
-                        enabled = !sending,
-                    ) {
+                    IconButton(onClick = { sendText() }, enabled = !sending) {
                         Icon(
                             Icons.Default.Send,
                             contentDescription = "Отправить",
@@ -431,11 +478,19 @@ fun ChatScreen(controller: AppController, target: ChatTarget) {
             title = { Text("Прикрепить") },
             text = {
                 Column {
-                    AttachOption("Фото", "Картинка из галереи") {
+                    AttachOption(
+                        title = "Фото",
+                        subtitle = "Картинка из галереи",
+                        icon = Icons.Default.Photo,
+                    ) {
                         showAttach = false
                         photoPicker.launch("image/*")
                     }
-                    AttachOption("Файл", "Документ, видео или аудио до 25 МБ") {
+                    AttachOption(
+                        title = "Файл",
+                        subtitle = "Документ, видео или аудио до 25 МБ",
+                        icon = Icons.Default.InsertDriveFile,
+                    ) {
                         showAttach = false
                         filePicker.launch("*/*")
                     }
@@ -455,8 +510,7 @@ fun ChatScreen(controller: AppController, target: ChatTarget) {
             title = { Text("Звонки в RICQ") },
             text = {
                 Text(
-                    "Аудио- и видеозвонки появятся в следующем обновлении: " +
-                        "мы делаем их через Telegram (tgcalls). " +
+                    "Аудио- и видеозвонки через Telegram появятся в следующем обновлении. " +
                         "Сообщения, фото, файлы и голосовые уже работают.",
                 )
             },
@@ -468,31 +522,65 @@ fun ChatScreen(controller: AppController, target: ChatTarget) {
         )
     }
 
-    if (viewerUrl != null) {
+    if (viewerPath != null) {
         Dialog(
-            onDismissRequest = { viewerUrl = null },
+            onDismissRequest = { viewerPath = null },
             properties = DialogProperties(usePlatformDefaultWidth = false),
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black)
-                    .clickable { viewerUrl = null },
+                    .background(Color.Black),
                 contentAlignment = Alignment.Center,
             ) {
                 AsyncImage(
-                    model = viewerUrl,
+                    model = File(viewerPath!!),
                     contentDescription = null,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                IconButton(
+                    onClick = { viewerPath = null },
+                    modifier = Modifier.align(Alignment.TopEnd).padding(12.dp),
+                ) {
+                    Icon(Icons.Default.Close, contentDescription = "Закрыть", tint = Color.White)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun AttachOption(title: String, subtitle: String, onClick: () -> Unit) {
+private fun DayChip(label: String) {
+    if (label.isBlank()) return
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = RicqSurface,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = RicqMuted,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun AttachOption(
+    title: String,
+    subtitle: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -508,11 +596,7 @@ private fun AttachOption(title: String, subtitle: String, onClick: () -> Unit) {
                 .background(RicqMint),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                if (title == "Фото") Icons.Default.Photo else Icons.Default.InsertDriveFile,
-                contentDescription = null,
-                tint = RicqGreen,
-            )
+            Icon(icon, contentDescription = null, tint = RicqGreen)
         }
         Spacer(Modifier.width(12.dp))
         Column {
@@ -523,8 +607,16 @@ private fun AttachOption(title: String, subtitle: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun MessageBubble(message: Message, onImage: (String) -> Unit) {
-    val mine = message.mine
+private fun MessageBubble(
+    controller: AppController,
+    target: Screen.Chat,
+    message: TgMessageItem,
+    onImage: (String) -> Unit,
+) {
+    val manager = controller.telegram
+    val mine = message.outgoing
+    val fg = if (mine) Color.White else RicqInk
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -538,56 +630,71 @@ private fun MessageBubble(message: Message, onImage: (String) -> Unit) {
                 bottomStart = if (mine) 18.dp else 4.dp,
                 bottomEnd = if (mine) 4.dp else 18.dp,
             ),
-            color = if (mine) RicqMint else Color.White,
+            color = if (mine) RicqGreen else Color.White,
             border = if (mine) null else BorderStroke(1.dp, RicqLine),
-            modifier = Modifier.widthIn(max = 300.dp),
+            modifier = Modifier.widthIn(max = 320.dp),
         ) {
-            Column(Modifier.padding(10.dp)) {
-                if (message.kind == "image" && !message.mediaUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = message.mediaUrl,
-                        contentDescription = "Фото",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .widthIn(max = 250.dp)
-                            .heightIn(max = 320.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { onImage(message.mediaUrl) },
+            Column(Modifier.padding(8.dp)) {
+                if (!mine && target.isGroup && message.sender.isNotBlank()) {
+                    Text(
+                        text = message.sender,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = RicqGreenDark,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.sp,
+                    )
+                    Spacer(Modifier.height(3.dp))
+                }
+
+                when (message.kind) {
+                    "photo" -> PhotoContent(manager, message, onImage)
+                    "voice", "audio" -> AudioContent(manager, message)
+                    "file", "video" -> FileContent(manager, message)
+                    "sticker" -> Text(
+                        text = "🌸 Стикер",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = fg,
+                    )
+                    "animation" -> Text(
+                        text = "🎞 GIF",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = fg,
+                    )
+                    "location" -> Text(
+                        text = "📍 Геопозиция",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = fg,
                     )
                 }
-                if (message.kind == "audio") {
-                    AudioBubble(message)
-                }
-                if (message.kind == "file" || message.kind == "video") {
-                    FileBubble(message)
-                }
-                if (!message.text.isNullOrBlank()) {
+
+                if (message.text.isNotBlank() && message.kind != "sticker") {
                     Text(
                         text = message.text,
                         style = MaterialTheme.typography.bodyLarge,
-                        color = RicqInk,
+                        color = fg,
                         modifier = Modifier.padding(
-                            top = if (message.kind == "text") 0.dp else 6.dp,
+                            top = if (message.kind == "text") 2.dp else 6.dp,
                         ),
                     )
                 }
+
                 Row(
                     modifier = Modifier
                         .align(Alignment.End)
-                        .padding(top = 4.dp),
+                        .padding(top = 3.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = formatClock(message.createdAt),
+                        text = formatTgClock(message.date),
                         fontSize = 11.sp,
-                        color = RicqMuted,
+                        color = if (mine) Color.White.copy(alpha = 0.78f) else RicqMuted,
                     )
                     if (mine) {
                         Spacer(Modifier.width(4.dp))
                         Icon(
                             Icons.Default.Done,
                             contentDescription = null,
-                            tint = RicqGreen,
+                            tint = Color.White.copy(alpha = 0.85f),
                             modifier = Modifier.size(14.dp),
                         )
                     }
@@ -598,52 +705,49 @@ private fun MessageBubble(message: Message, onImage: (String) -> Unit) {
 }
 
 @Composable
-private fun FileBubble(message: Message) {
-    val context = LocalContext.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (message.mine) Color.White.copy(alpha = 0.65f) else RicqSurface)
-            .clickable {
-                message.mediaUrl?.let { url ->
-                    runCatching {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                    }
-                }
-            }
-            .padding(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            if (message.kind == "video") Icons.Default.PlayArrow else Icons.Default.InsertDriveFile,
-            contentDescription = null,
-            tint = RicqGreen,
-            modifier = Modifier.size(28.dp),
-        )
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = message.mediaName ?: if (message.kind == "video") "Видео" else "Файл",
-                style = MaterialTheme.typography.bodyMedium,
-                color = RicqInk,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = if (message.kind == "video") "Открыть видео" else "Открыть файл",
-                style = MaterialTheme.typography.bodyMedium,
-                color = RicqMuted,
-                fontSize = 12.sp,
+private fun PhotoContent(
+    manager: TelegramManager,
+    message: TgMessageItem,
+    onImage: (String) -> Unit,
+) {
+    val path = rememberLocalFile(manager, message.fileId)
+    if (path == null) {
+        Box(
+            modifier = Modifier
+                .widthIn(max = 240.dp)
+                .height(170.dp)
+                .background(RicqSurface)
+                .clip(RoundedCornerShape(14.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            CircularProgressIndicator(
+                color = RicqGreen,
+                strokeWidth = 2.dp,
+                modifier = Modifier.size(24.dp),
             )
         }
+    } else {
+        AsyncImage(
+            model = File(path),
+            contentDescription = "Фото",
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .widthIn(max = 260.dp)
+                .heightIn(max = 340.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .clickable { onImage(path) },
+        )
     }
 }
 
 @Composable
-private fun AudioBubble(message: Message) {
+private fun AudioContent(manager: TelegramManager, message: TgMessageItem) {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var loading by remember { mutableStateOf(false) }
     var playing by remember { mutableStateOf(false) }
     var player by remember { mutableStateOf<MediaPlayer?>(null) }
+    val mine = message.outgoing
 
     DisposableEffect(Unit) {
         onDispose {
@@ -655,19 +759,29 @@ private fun AudioBubble(message: Message) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (message.mine) Color.White.copy(alpha = 0.65f) else RicqSurface)
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (mine) Color.White.copy(alpha = 0.2f) else RicqSurface)
             .clickable {
                 if (playing) {
                     runCatching { player?.stop() }
                     runCatching { player?.release() }
                     player = null
                     playing = false
-                } else {
-                    val url = message.mediaUrl ?: return@clickable
+                    return@clickable
+                }
+                scope.launch {
+                    loading = true
+                    val path = withContext(Dispatchers.IO) {
+                        message.fileId?.let { manager.localFile(it) }
+                    }
+                    loading = false
+                    if (path == null) {
+                        Toast.makeText(context, "Не удалось скачать аудио", Toast.LENGTH_SHORT).show()
+                        return@launch
+                    }
                     runCatching {
                         val mp = MediaPlayer()
-                        mp.setDataSource(url)
+                        mp.setDataSource(path)
                         mp.setOnPreparedListener {
                             it.start()
                             playing = true
@@ -680,40 +794,128 @@ private fun AudioBubble(message: Message) {
                         mp.prepareAsync()
                         player = mp
                     }.onFailure {
-                        playing = false
-                        player = null
+                        Toast.makeText(context, "Не удалось включить", Toast.LENGTH_SHORT).show()
                     }
                 }
             }
-            .padding(10.dp),
+            .padding(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
                 .size(36.dp)
                 .clip(CircleShape)
-                .background(RicqGreen),
+                .background(if (mine) Color.White.copy(alpha = 0.25f) else RicqMint),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
-                contentDescription = if (playing) "Пауза" else "Слушать",
-                tint = Color.White,
-            )
+            if (loading) {
+                CircularProgressIndicator(
+                    color = if (mine) Color.White else RicqGreen,
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(18.dp),
+                )
+            } else {
+                Icon(
+                    if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    contentDescription = null,
+                    tint = if (mine) Color.White else RicqGreen,
+                )
+            }
         }
         Spacer(Modifier.width(10.dp))
         Column {
             Text(
-                text = "Голосовое сообщение",
+                text = if (message.kind == "voice") "Голосовое сообщение" else "Аудио",
                 style = MaterialTheme.typography.bodyMedium,
-                color = RicqInk,
+                color = if (mine) Color.White else RicqInk,
             )
             Text(
-                text = "${message.mediaDuration ?: 0} сек",
+                text = "${message.duration} сек",
                 style = MaterialTheme.typography.bodyMedium,
-                color = RicqMuted,
+                color = if (mine) Color.White.copy(alpha = 0.78f) else RicqMuted,
                 fontSize = 12.sp,
             )
         }
+    }
+}
+
+@Composable
+private fun FileContent(manager: TelegramManager, message: TgMessageItem) {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var busy by remember { mutableStateOf(false) }
+    val mine = message.outgoing
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (mine) Color.White.copy(alpha = 0.2f) else RicqSurface)
+            .clickable {
+                val fileId = message.fileId
+                if (fileId == null) {
+                    Toast.makeText(context, "Файл недоступен", Toast.LENGTH_SHORT).show()
+                    return@clickable
+                }
+                scope.launch {
+                    busy = true
+                    val path = withContext(Dispatchers.IO) { manager.localFile(fileId) }
+                    busy = false
+                    if (path == null) {
+                        Toast.makeText(context, "Не удалось скачать файл", Toast.LENGTH_SHORT).show()
+                    } else {
+                        openLocalFile(context, path, message.mime)
+                    }
+                }
+            }
+            .padding(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            if (message.kind == "video") Icons.Default.PlayArrow else Icons.Default.InsertDriveFile,
+            contentDescription = null,
+            tint = if (mine) Color.White else RicqGreen,
+            modifier = Modifier.size(28.dp),
+        )
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = message.fileName ?: if (message.kind == "video") "Видео" else "Файл",
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (mine) Color.White else RicqInk,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = if (busy) {
+                    "Загрузка…"
+                } else if (message.kind == "video") {
+                    "Открыть видео"
+                } else {
+                    "Открыть файл"
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (mine) Color.White.copy(alpha = 0.78f) else RicqMuted,
+                fontSize = 12.sp,
+            )
+        }
+    }
+}
+
+private fun openLocalFile(context: Context, path: String, mime: String?) {
+    runCatching {
+        val file = File(path)
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            file,
+        )
+        val intent = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(uri, mime ?: "*/*")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
+    }.onFailure {
+        Toast.makeText(context, "Нет приложения для этого файла", Toast.LENGTH_SHORT).show()
     }
 }

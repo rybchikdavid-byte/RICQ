@@ -18,7 +18,12 @@ class SoundPlayer(context: Context) {
             .setAudioAttributes(attributes)
             .build()
         for (name in listOf("incoming", "send", "ring", "welcome")) {
-            sounds[name] = pool.load(context.applicationContext, "sounds/$name.wav", 1)
+            val id = runCatching {
+                context.assets.openFd("sounds/$name.wav").use { descriptor ->
+                    pool.load(descriptor, 1)
+                }
+            }.getOrDefault(0)
+            if (id != 0) sounds[name] = id
         }
     }
 
@@ -31,5 +36,5 @@ class SoundPlayer(context: Context) {
 
     fun sent() = play("send", 0.55f)
 
-    fun ring() = play("ring", 0.9f)
+    fun welcome() = play("welcome", 0.7f)
 }

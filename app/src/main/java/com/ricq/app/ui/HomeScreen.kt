@@ -20,25 +20,23 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Logout
-import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.PersonSearch
-import androidx.compose.material.icons.outlined.Send
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -46,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,10 +63,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ricq.app.AppController
-import com.ricq.app.data.Account
-import com.ricq.app.data.ChatSummary
-import com.ricq.app.data.ChatTarget
-import com.ricq.app.data.userMessage
+import com.ricq.app.Screen
+import com.ricq.app.data.TgChatItem
+import com.ricq.app.data.TgProfile
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -85,24 +83,21 @@ fun HomeScreen(controller: AppController) {
                     onClick = { tab = 0 },
                     icon = { Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null) },
                     label = { Text("Чаты") },
+                    colors = navColors(),
                 )
                 NavigationBarItem(
                     selected = tab == 1,
                     onClick = { tab = 1 },
-                    icon = { Icon(Icons.Outlined.PersonSearch, contentDescription = null) },
-                    label = { Text("Люди") },
+                    icon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                    label = { Text("Поиск") },
+                    colors = navColors(),
                 )
                 NavigationBarItem(
                     selected = tab == 2,
                     onClick = { tab = 2 },
                     icon = { Icon(Icons.Outlined.Person, contentDescription = null) },
                     label = { Text("Профиль") },
-                )
-                NavigationBarItem(
-                    selected = tab == 3,
-                    onClick = { tab = 3 },
-                    icon = { Icon(Icons.Outlined.Send, contentDescription = null) },
-                    label = { Text("Telegram") },
+                    colors = navColors(),
                 )
             }
         },
@@ -110,140 +105,134 @@ fun HomeScreen(controller: AppController) {
         Box(Modifier.fillMaxSize().padding(padding)) {
             when (tab) {
                 0 -> ChatsTab(controller)
-                1 -> ContactsTab(controller)
-                2 -> ProfileTab(controller)
-                else -> TelegramTab(controller)
+                1 -> SearchTab(controller)
+                else -> ProfileTab(controller)
             }
         }
     }
 }
 
 @Composable
+private fun navColors() = NavigationBarItemDefaults.colors(
+    selectedIconColor = RicqGreen,
+    selectedTextColor = RicqGreen,
+    indicatorColor = RicqMint,
+    unselectedIconColor = RicqMuted,
+    unselectedTextColor = RicqMuted,
+)
+
+@Composable
 private fun ChatsTab(controller: AppController) {
+    val manager = controller.telegram
     val scope = rememberCoroutineScope()
-    var chats by remember { mutableStateOf<List<ChatSummary>>(emptyList()) }
+    var chats by remember { mutableStateOf<List<TgChatItem>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
-    var showAdd by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         while (isActive) {
             try {
-                val fresh = controller.ricq?.chats().orEmpty()
-                chats = fresh
-                error = null
+                val fresh = manager.loadChats()
+                if (fresh.isNotEmpty() || chats.isEmpty()) chats = fresh
+                error = manager.error.value
             } catch (e: Exception) {
-                error = userMessage(e)
+                error = e.message
             }
             loading = false
-            delay(4000)
+            delay(2500)
+        }
+    }
+
+    fun reload() {
+        scope.launch {
+            val fresh = manager.loadChats()
+            if (fresh.isNotEmpty() || chats.isEmpty()) chats = fresh
+            error = manager.error.value
+            loading = false
         }
     }
 
     Column(Modifier.fillMaxSize()) {
-        RicqTopBar(
-            title = "RICQ",
-            subtitle = if (chats.isEmpty()) "облако подключено" else "${chats.size} чатов",
-            actions = {
-                IconButton(onClick = {
-                    scope.launch {
-                        try {
-                            chats = controller.ricq?.chats().orEmpty()
-                            error = null
-                        } catch (e: Exception) {
-                            error = userMessage(e)
-                        }
-                    }
-                }) {
+        Surface(color = Color.White, shadowElevation = 1.dp) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(64.dp)
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DaisyLogo(40.dp)
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "RICQ",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = RicqInk,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                    Text(
+                        text = if (chats.isEmpty()) "Telegram" else "Telegram · ${chats.size} чатов",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = RicqMuted,
+                        fontSize = 12.sp,
+                    )
+                }
+                IconButton(onClick = { reload() }) {
                     Icon(Icons.Default.Refresh, contentDescription = "Обновить", tint = RicqGreen)
                 }
-                IconButton(onClick = { showAdd = true }) {
-                    Icon(Icons.Default.Add, contentDescription = "Новый чат", tint = RicqGreen)
+                IconButton(onClick = { controller.screen = Screen.Settings }) {
+                    Icon(Icons.Default.Settings, contentDescription = "Настройки", tint = RicqMuted)
                 }
-            },
-        )
+            }
+        }
 
         Box(Modifier.fillMaxSize()) {
             when {
-                loading && chats.isEmpty() -> {
-                    CircularProgressIndicator(
-                        color = RicqGreen,
-                        modifier = Modifier.align(Alignment.Center),
-                    )
-                }
-                chats.isEmpty() -> {
-                    EmptyState(
-                        title = "Пока тихо",
-                        text = "Найдите человека по UIN и начните первый разговор.",
-                        modifier = Modifier.align(Alignment.Center),
-                    )
-                }
-                else -> {
-                    LazyColumn(Modifier.fillMaxSize()) {
-                        if (error != null) {
-                            item {
-                                ErrorText(
-                                    message = error,
-                                    modifier = Modifier.padding(12.dp),
-                                )
-                            }
+                loading && chats.isEmpty() -> CircularProgressIndicator(
+                    color = RicqGreen,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+                chats.isEmpty() -> EmptyState(
+                    title = "Пока тихо",
+                    text = error ?: "Здесь появятся диалоги из вашего Telegram.",
+                    modifier = Modifier.align(Alignment.Center),
+                )
+                else -> LazyColumn(Modifier.fillMaxSize()) {
+                    if (!error.isNullOrBlank()) {
+                        item {
+                            ErrorText(error, modifier = Modifier.padding(12.dp))
                         }
-                        items(chats, key = { it.id }) { chat ->
-                            ChatRow(chat) {
-                                controller.openChat(
-                                    ChatTarget(
-                                        id = chat.id,
-                                        title = chat.displayName,
-                                        avatarUrl = chat.peer?.avatarUrl,
-                                        uin = chat.peer?.uin,
-                                    ),
-                                )
-                            }
-                            HorizontalDivider(color = RicqLine)
-                        }
-                        item { Spacer(Modifier.height(88.dp)) }
                     }
+                    items(chats, key = { it.id }) { chat ->
+                        ChatRow(manager, chat) { controller.openChat(chat) }
+                        HorizontalDivider(color = RicqLine)
+                    }
+                    item { Spacer(Modifier.height(16.dp)) }
                 }
-            }
-
-            FloatingActionButton(
-                onClick = { showAdd = true },
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(18.dp),
-                containerColor = RicqGreen,
-                contentColor = Color.White,
-                shape = CircleShape,
-            ) {
-                Icon(Icons.Default.Add, contentDescription = "Новый чат")
             }
         }
-    }
-
-    if (showAdd) {
-        AddChatDialog(
-            controller = controller,
-            onDismiss = { showAdd = false },
-            onOpened = { showAdd = false },
-        )
     }
 }
 
 @Composable
-private fun ChatRow(chat: ChatSummary, onClick: () -> Unit) {
+private fun ChatRow(
+    manager: com.ricq.app.data.TelegramManager,
+    chat: TgChatItem,
+    onClick: () -> Unit,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Avatar(chat.peer?.avatarUrl, chat.displayName, size = 54.dp)
+        TgAvatar(manager, chat.photoId, chat.title, size = 56.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = chat.displayName,
+                    text = chat.title,
                     style = MaterialTheme.typography.titleMedium,
                     color = RicqInk,
                     maxLines = 1,
@@ -251,7 +240,7 @@ private fun ChatRow(chat: ChatSummary, onClick: () -> Unit) {
                     modifier = Modifier.weight(1f),
                 )
                 Text(
-                    text = formatChatTime(chat.lastAt),
+                    text = formatTgChatTime(chat.date),
                     style = MaterialTheme.typography.bodyMedium,
                     color = RicqMuted,
                     fontSize = 12.sp,
@@ -260,7 +249,7 @@ private fun ChatRow(chat: ChatSummary, onClick: () -> Unit) {
             Spacer(Modifier.height(2.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = previewText(chat.lastKind, chat.lastText),
+                    text = chat.preview,
                     style = MaterialTheme.typography.bodyMedium,
                     color = RicqMuted,
                     maxLines = 1,
@@ -290,94 +279,26 @@ private fun ChatRow(chat: ChatSummary, onClick: () -> Unit) {
 }
 
 @Composable
-private fun AddChatDialog(
-    controller: AppController,
-    onDismiss: () -> Unit,
-    onOpened: () -> Unit,
-) {
+private fun SearchTab(controller: AppController) {
+    val manager = controller.telegram
     val scope = rememberCoroutineScope()
-    var uin by remember { mutableStateOf("") }
-    var localError by remember { mutableStateOf<String?>(null) }
-    var searching by remember { mutableStateOf(false) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Новый чат") },
-        text = {
-            Column {
-                Text(
-                    text = "Введите 9-значный UIN человека.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = RicqMuted,
-                )
-                Spacer(Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = uin,
-                    onValueChange = { uin = it.filter { ch -> ch.isDigit() }.take(9) },
-                    label = { Text("UIN") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Number,
-                        imeAction = ImeAction.Done,
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                )
-                Spacer(Modifier.height(8.dp))
-                ErrorText(localError)
-            }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = !searching,
-                onClick = {
-                    localError = null
-                    val number = uin.toLongOrNull()
-                    if (number == null || uin.length != 9) {
-                        localError = "UIN состоит из 9 цифр."
-                        return@TextButton
-                    }
-                    searching = true
-                    scope.launch {
-                        val ok = controller.openDirect(number)
-                        searching = false
-                        if (ok) onOpened() else localError = controller.error
-                    }
-                },
-            ) {
-                Text(if (searching) "Ищем…" else "Открыть", color = RicqGreen)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Отмена", color = RicqMuted)
-            }
-        },
-    )
-}
-
-@Composable
-private fun ContactsTab(controller: AppController) {
-    val scope = rememberCoroutineScope()
-    val clipboard = LocalClipboardManager.current
-    val account = controller.account
     var query by remember { mutableStateOf("") }
-    var results by remember { mutableStateOf<List<Account>>(emptyList()) }
+    var results by remember { mutableStateOf<List<TgChatItem>>(emptyList()) }
     var searched by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
     fun search() {
-        val q = query.trim()
-        if (q.isEmpty()) return
+        val text = query.trim()
+        if (text.isEmpty() || searching) return
         scope.launch {
             searching = true
             error = null
             try {
-                results = controller.ricq?.search(q).orEmpty()
+                results = manager.searchChats(text)
                 searched = true
             } catch (e: Exception) {
-                error = userMessage(e)
+                error = e.message
             } finally {
                 searching = false
             }
@@ -385,59 +306,12 @@ private fun ContactsTab(controller: AppController) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        RicqTopBar(
-            title = "Люди",
-            subtitle = "поиск по UIN или нику",
-        )
-
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-        ) {
-            if (account != null) {
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = RicqMint,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Avatar(account.avatarUrl, account.nick, size = 52.dp)
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                text = account.nick,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = RicqInk,
-                            )
-                            Text(
-                                text = "Ваш UIN: ${account.uin}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = RicqGreenDark,
-                            )
-                        }
-                        IconButton(onClick = {
-                            clipboard.setText(AnnotatedString(account.uin.toString()))
-                        }) {
-                            Icon(
-                                Icons.Default.ContentCopy,
-                                contentDescription = "Скопировать UIN",
-                                tint = RicqGreenDark,
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.height(14.dp))
-            }
-
+        RicqTopBar(title = "Поиск", subtitle = "чаты, люди и @username")
+        Column(Modifier.padding(16.dp)) {
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                label = { Text("UIN или ник") },
-                placeholder = { Text("123456789") },
+                label = { Text("Ник, название или @username") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Text,
@@ -464,46 +338,29 @@ private fun ContactsTab(controller: AppController) {
             }
         }
 
-        if (results.isEmpty() && searched && !searching) {
-            EmptyState(
-                title = "Никого не нашли",
-                text = "Проверьте UIN или попробуйте другой ник.",
-                modifier = Modifier.weight(1f),
-            )
-        } else {
-            LazyColumn(Modifier.weight(1f)) {
-                items(results, key = { it.id }) { person ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                scope.launch { controller.openDirect(person.uin) }
-                            }
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Avatar(person.avatarUrl, person.nick, size = 50.dp)
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                text = person.nick,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = RicqInk,
-                            )
-                            Text(
-                                text = "UIN ${person.uin}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = RicqMuted,
-                            )
-                        }
-                        Text(
-                            text = "Написать",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = RicqGreen,
-                        )
-                    }
+        when {
+            results.isNotEmpty() -> LazyColumn(Modifier.fillMaxSize()) {
+                items(results, key = { it.id }) { chat ->
+                    ChatRow(manager, chat) { controller.openChat(chat) }
                     HorizontalDivider(color = RicqLine)
                 }
+            }
+            searched && !searching -> EmptyState(
+                title = "Никого не нашли",
+                text = "Попробуйте @username, название чата или имя человека.",
+                modifier = Modifier.weight(1f),
+            )
+            else -> Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = "Можно найти человека по @username или открыть публичный канал.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = RicqMuted,
+                )
             }
         }
     }
@@ -511,25 +368,26 @@ private fun ContactsTab(controller: AppController) {
 
 @Composable
 private fun ProfileTab(controller: AppController) {
-    val scope = rememberCoroutineScope()
+    val manager = controller.telegram
+    val me by manager.me.collectAsState()
+    val connection by manager.connection.collectAsState()
     val clipboard = LocalClipboardManager.current
-    val account = controller.account
     var showLogout by remember { mutableStateOf(false) }
-    var localError by remember { mutableStateOf<String?>(null) }
 
-    val avatarPicker = androidx.activity.compose.rememberLauncherForActivityResult(
-        contract = androidx.activity.result.contract.ActivityResultContracts.GetContent(),
-    ) { uri ->
-        if (uri != null) {
-            scope.launch {
-                val ok = controller.updateAvatar(uri)
-                if (!ok) localError = controller.error
-            }
-        }
+    LaunchedEffect(Unit) {
+        if (me == null) manager.loadProfile()
     }
 
     Column(Modifier.fillMaxSize()) {
-        RicqTopBar(title = "Профиль", subtitle = "ваш аккаунт RICQ")
+        RicqTopBar(
+            title = "Профиль",
+            subtitle = "ваш аккаунт Telegram",
+            actions = {
+                IconButton(onClick = { controller.screen = Screen.Settings }) {
+                    Icon(Icons.Default.Settings, contentDescription = "Настройки", tint = RicqMuted)
+                }
+            },
+        )
 
         Column(
             modifier = Modifier
@@ -537,52 +395,50 @@ private fun ProfileTab(controller: AppController) {
                 .padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Box {
-                Avatar(account?.avatarUrl, account?.nick ?: "RICQ", size = 108.dp)
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(RicqGreen)
-                        .clickable { avatarPicker.launch("image/*") },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        Icons.Default.PhotoCamera,
-                        contentDescription = "Сменить аватар",
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
+            TgAvatar(
+                manager = manager,
+                photoId = me?.photoId,
+                name = me?.name ?: "RICQ",
+                size = 110.dp,
+            )
             Spacer(Modifier.height(14.dp))
             Text(
-                text = account?.nick ?: "—",
+                text = me?.name ?: "Загрузка…",
                 style = MaterialTheme.typography.headlineMedium,
                 color = RicqInk,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
-            Spacer(Modifier.height(4.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            val username = me?.username
+            if (!username.isNullOrBlank()) {
+                Spacer(Modifier.height(2.dp))
                 Text(
-                    text = "UIN ${account?.uin ?: "—"}",
+                    text = "@$username",
                     style = MaterialTheme.typography.bodyLarge,
                     color = RicqGreenDark,
                 )
-                IconButton(onClick = {
-                    account?.let { clipboard.setText(AnnotatedString(it.uin.toString())) }
-                }) {
-                    Icon(
-                        Icons.Default.ContentCopy,
-                        contentDescription = "Скопировать UIN",
-                        tint = RicqGreenDark,
-                        modifier = Modifier.size(18.dp),
+            }
+            val phone = me?.phone
+            if (!phone.isNullOrBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = phone,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = RicqMuted,
                     )
+                    IconButton(onClick = {
+                        clipboard.setText(AnnotatedString(phone))
+                    }) {
+                        Icon(
+                            Icons.Default.ContentCopy,
+                            contentDescription = "Скопировать номер",
+                            tint = RicqMuted,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
             }
-            Spacer(Modifier.height(10.dp))
-            ErrorText(localError)
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(16.dp))
 
             Surface(
                 shape = RoundedCornerShape(20.dp),
@@ -591,48 +447,36 @@ private fun ProfileTab(controller: AppController) {
             ) {
                 Column(Modifier.padding(16.dp)) {
                     Text(
-                        text = "Аккаунт в облаке",
+                        text = "Аккаунт Telegram",
                         style = MaterialTheme.typography.titleMedium,
                         color = RicqInk,
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "Ник, пароль, UIN и аватар хранятся в Supabase. На этом телефоне остаётся только сессия.",
+                        text = "Вход по номеру и коду Telegram. Пароль RICQ не нужен: " +
+                            "аккаунт и переписка хранятся в Telegram.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = RicqMuted,
                     )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "Соединение: ${if (connection.isBlank()) "online" else connection}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = RicqGreenDark,
+                    )
                 }
             }
-            Spacer(Modifier.height(12.dp))
 
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = RicqSurface,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(Modifier.padding(16.dp)) {
-                    Text(
-                        text = "Telegram",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = RicqInk,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = when (controller.telegram.status.value) {
-                            com.ricq.app.data.TgStatus.Ready -> "Подключён как ${controller.telegram.me.value}"
-                            com.ricq.app.data.TgStatus.NotConfigured -> "Ключи API_ID и API_HASH не заданы"
-                            com.ricq.app.data.TgStatus.Error -> "Ошибка подключения"
-                            else -> "Ожидает входа"
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = RicqMuted,
-                    )
-                }
-            }
             Spacer(Modifier.height(18.dp))
-
-            TextButton(onClick = { controller.screen = com.ricq.app.Screen.Setup }) {
-                Text("Настройки облака и ключей", color = RicqGreen)
+            TextButton(onClick = { controller.screen = Screen.Settings }) {
+                Icon(
+                    Icons.Default.Settings,
+                    contentDescription = null,
+                    tint = RicqGreen,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text("Настройки", color = RicqGreen)
             }
             TextButton(onClick = { showLogout = true }) {
                 Icon(
@@ -642,11 +486,11 @@ private fun ProfileTab(controller: AppController) {
                     modifier = Modifier.size(18.dp),
                 )
                 Spacer(Modifier.width(6.dp))
-                Text("Выйти из аккаунта", color = RicqRed)
+                Text("Выйти из Telegram", color = RicqRed)
             }
             Spacer(Modifier.weight(1f))
             Text(
-                text = "RICQ 0.1.0",
+                text = "RICQ ${com.ricq.app.BuildConfig.VERSION_NAME}",
                 style = MaterialTheme.typography.bodyMedium,
                 color = RicqMuted,
             )
@@ -656,8 +500,13 @@ private fun ProfileTab(controller: AppController) {
     if (showLogout) {
         AlertDialog(
             onDismissRequest = { showLogout = false },
-            title = { Text("Выйти?") },
-            text = { Text("Сессия на этом телефоне будет удалена. Аккаунт останется в облаке.") },
+            title = { Text("Выйти из Telegram?") },
+            text = {
+                Text(
+                    "Сессия Telegram на этом телефоне закроется. " +
+                        "Чтобы вернуться, снова введите номер и код.",
+                )
+            },
             confirmButton = {
                 TextButton(onClick = {
                     showLogout = false

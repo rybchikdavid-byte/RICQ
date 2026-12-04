@@ -24,6 +24,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,6 +39,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.ricq.app.R
+import com.ricq.app.data.TelegramManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -105,6 +111,41 @@ fun Avatar(
             )
         }
     }
+}
+
+@Composable
+fun TgAvatar(
+    manager: TelegramManager,
+    photoId: Int?,
+    name: String,
+    size: Dp = 48.dp,
+    modifier: Modifier = Modifier,
+) {
+    val path = rememberLocalFile(manager, photoId)
+    if (path != null) {
+        AsyncImage(
+            model = File(path),
+            contentDescription = name,
+            contentScale = ContentScale.Crop,
+            modifier = modifier
+                .size(size)
+                .clip(CircleShape),
+        )
+    } else {
+        Avatar(null, name, size, modifier)
+    }
+}
+
+@Composable
+fun rememberLocalFile(manager: TelegramManager, fileId: Int?): String? {
+    val path by produceState<String?>(initialValue = null, fileId) {
+        value = if (fileId == null) {
+            null
+        } else {
+            withContext(Dispatchers.IO) { manager.localFile(fileId) }
+        }
+    }
+    return path
 }
 
 fun initials(name: String): String {
@@ -243,29 +284,31 @@ fun ErrorText(message: String?, modifier: Modifier = Modifier) {
     }
 }
 
-fun parseInstant(value: String?): Instant? =
-    if (value.isNullOrBlank()) null else runCatching { Instant.parse(value) }.getOrNull()
-
-fun formatClock(value: String?): String {
-    val instant = parseInstant(value) ?: return ""
-    return instant.atZone(ZoneId.systemDefault())
+fun formatTgClock(epochSeconds: Int): String {
+    if (epochSeconds <= 0) return ""
+    return Instant.ofEpochSecond(epochSeconds.toLong())
+        .atZone(ZoneId.systemDefault())
         .format(DateTimeFormatter.ofPattern("HH:mm"))
 }
 
-fun formatChatTime(value: String?): String {
-    val instant = parseInstant(value) ?: return ""
-    val date = instant.atZone(ZoneId.systemDefault()).toLocalDate()
+fun formatTgChatTime(epochSeconds: Int): String {
+    if (epochSeconds <= 0) return ""
+    val date = Instant.ofEpochSecond(epochSeconds.toLong())
+        .atZone(ZoneId.systemDefault())
+        .toLocalDate()
     val today = LocalDate.now()
     return when {
-        date == today -> formatClock(value)
+        date == today -> formatTgClock(epochSeconds)
         date == today.minusDays(1) -> "вчера"
         else -> date.format(DateTimeFormatter.ofPattern("dd.MM.yy"))
     }
 }
 
-fun formatDay(value: String?): String {
-    val instant = parseInstant(value) ?: return ""
-    val date = instant.atZone(ZoneId.systemDefault()).toLocalDate()
+fun formatTgDay(epochSeconds: Int): String {
+    if (epochSeconds <= 0) return ""
+    val date = Instant.ofEpochSecond(epochSeconds.toLong())
+        .atZone(ZoneId.systemDefault())
+        .toLocalDate()
     val today = LocalDate.now()
     return when (date) {
         today -> "Сегодня"
@@ -274,12 +317,4 @@ fun formatDay(value: String?): String {
             DateTimeFormatter.ofPattern("d MMMM", Locale.forLanguageTag("ru")),
         )
     }
-}
-
-fun previewText(kind: String?, text: String?): String = when (kind) {
-    "image" -> text?.takeIf { it.isNotBlank() } ?: "📷 Фото"
-    "video" -> text?.takeIf { it.isNotBlank() } ?: "🎬 Видео"
-    "audio" -> "🎤 Голосовое сообщение"
-    "file" -> text?.takeIf { it.isNotBlank() } ?: "📎 Файл"
-    else -> text.orEmpty()
 }

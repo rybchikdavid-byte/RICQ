@@ -22,8 +22,6 @@ jobs:
 
       - name: Build debug APK
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
           TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
           TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
         run: |
@@ -41,17 +39,18 @@ jobs:
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.1.${{ github.run_number }}
-          name: RICQ v0.1.${{ github.run_number }}
+          tag_name: v0.2.${{ github.run_number }}
+          name: RICQ v0.2.${{ github.run_number }}
           files: app/build/outputs/apk/debug/app-debug.apk
           body: |
-            RICQ — мессенджер в стиле ICQ New.
+            RICQ — кастомный клиент Telegram в стиле ICQ New.
 
             Что уже работает:
-            - регистрация и вход по нику и паролю, автоматический 9-значный UIN;
-            - аккаунты, аватары и чаты в Supabase;
+            - вход в свой аккаунт Telegram по номеру, коду и паролю 2FA;
+            - чаты и сообщения Telegram в бело-зелёном интерфейсе ICQ;
             - текст, фото, файлы и голосовые;
-            - звуки ICQ и бело-зелёный интерфейс;
-            - Telegram через TDLib (вход по номеру и коду).
+            - аватары, поиск по чатам и @username;
+            - звуки ICQ: входящее «о-оу», отправка «тук», приветствие;
+            - иконка-ромашка: красные лепестки и один зелёный.
 
             Звонки через Telegram (tgcalls) — следующий этап.
