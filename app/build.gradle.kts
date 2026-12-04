@@ -27,8 +27,8 @@ android {
         applicationId = "com.ricq.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.2.3"
+        versionCode = 4
+        versionName = "0.2.4"
 
         vectorDrawables { useSupportLibrary = true }
 
@@ -97,6 +97,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
     implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation("com.airbnb.android:lottie-compose:6.6.0")
 
     implementation("io.github.tdlib-android:core:0.1.3")
     implementation("io.github.tdlib-android:ktx:0.1.3")

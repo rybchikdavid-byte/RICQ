@@ -50,6 +50,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -58,6 +59,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -69,12 +71,18 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import coil.compose.AsyncImage
+import com.airbnb.lottie.compose.LottieAnimation
+import com.airbnb.lottie.compose.LottieCompositionSpec
+import com.airbnb.lottie.compose.LottieConstants
+import com.airbnb.lottie.compose.animateLottieCompositionAsState
+import com.airbnb.lottie.compose.rememberLottieComposition
 import com.ricq.app.AppController
 import com.ricq.app.Screen
 import com.ricq.app.data.MediaTools
@@ -86,6 +94,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.zip.GZIPInputStream
 
 private sealed interface ChatEntry {
     data class Day(val label: String, val key: String) : ChatEntry
@@ -349,7 +358,11 @@ fun ChatScreen(controller: AppController, target: Screen.Chat) {
             }
         }
 
-        Box(Modifier.weight(1f)) {
+        Box(
+            Modifier
+                .weight(1f)
+                .background(Color(0xFFF3F7F5)),
+        ) {
             LazyColumn(
                 state = listState,
                 reverseLayout = true,
@@ -449,6 +462,12 @@ fun ChatScreen(controller: AppController, target: Screen.Chat) {
                     enabled = !recording,
                     maxLines = 5,
                     shape = RoundedCornerShape(24.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = RicqSurface,
+                        unfocusedContainerColor = RicqSurface,
+                        focusedBorderColor = Color.Transparent,
+                        unfocusedBorderColor = Color.Transparent,
+                    ),
                 )
                 Spacer(Modifier.width(4.dp))
                 if (input.isNotBlank() && !recording) {
@@ -617,6 +636,37 @@ private fun MessageBubble(
     val mine = message.outgoing
     val fg = if (mine) Color.White else RicqInk
 
+    if (message.kind == "sticker") {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+            horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
+        ) {
+            Column(
+                horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
+            ) {
+                if (!mine && target.isGroup && message.sender.isNotBlank()) {
+                    Text(
+                        text = message.sender,
+                        fontSize = 12.sp,
+                        color = RicqGreenDark,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(bottom = 2.dp),
+                    )
+                }
+                StickerContent(manager, message)
+                Text(
+                    text = formatTgClock(message.date),
+                    fontSize = 10.sp,
+                    color = RicqMuted,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+        }
+        return
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -702,6 +752,81 @@ private fun MessageBubble(
             }
         }
     }
+}
+
+@Composable
+private fun StickerContent(manager: TelegramManager, message: TgMessageItem) {
+    val ratio = if (message.width > 0 && message.height > 0) {
+        message.width.toFloat() / message.height
+    } else {
+        1f
+    }
+    val width = 150.dp
+    val height = if (ratio > 0f) (150f / ratio).dp.coerceIn(90.dp, 180.dp) else 150.dp
+
+    if (message.stickerFormat == "webm") {
+        val thumb = rememberLocalFile(manager, message.stickerThumbId)
+        if (thumb == null) {
+            StickerPlaceholder(width, height)
+        } else {
+            AsyncImage(
+                model = File(thumb),
+                contentDescription = "Стикер",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.size(width, height),
+            )
+        }
+        return
+    }
+
+    val path = rememberLocalFile(manager, message.fileId)
+    when {
+        path == null -> StickerPlaceholder(width, height)
+        message.stickerFormat == "tgs" -> TgsSticker(path, width, height)
+        else -> AsyncImage(
+            model = File(path),
+            contentDescription = "Стикер",
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.size(width, height),
+        )
+    }
+}
+
+@Composable
+private fun StickerPlaceholder(width: Dp, height: Dp) {
+    Box(
+        modifier = Modifier.size(width, height),
+        contentAlignment = Alignment.Center,
+    ) {
+        CircularProgressIndicator(
+            color = RicqGreen,
+            strokeWidth = 2.dp,
+            modifier = Modifier.size(22.dp),
+        )
+    }
+}
+
+@Composable
+private fun TgsSticker(path: String, width: Dp, height: Dp) {
+    val json by produceState<String?>(null, path) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                GZIPInputStream(File(path).inputStream()).bufferedReader().use { it.readText() }
+            }.getOrNull()
+        }
+    }
+    val composition by rememberLottieComposition(
+        LottieCompositionSpec.JsonString(json ?: "{}"),
+    )
+    val progress by animateLottieCompositionAsState(
+        composition = composition,
+        iterations = LottieConstants.IterateForever,
+    )
+    LottieAnimation(
+        composition = composition,
+        progress = { progress },
+        modifier = Modifier.size(width, height),
+    )
 }
 
 @Composable

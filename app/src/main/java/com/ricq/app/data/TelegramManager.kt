@@ -320,14 +320,19 @@ class TelegramManager(
             } catch (_: Exception) {
             }
         }
-        result.sortByDescending { it.date }
+        result.sortWith(
+            compareByDescending<TgChatItem> { it.isPinned }.thenByDescending { it.date },
+        )
         return result
     }
 
     private fun toChatItem(chat: TdApi.Chat): TgChatItem {
-        val isGroup =
-            chat.type is TdApi.ChatTypeBasicGroup || chat.type is TdApi.ChatTypeSupergroup
+        val supergroup = chat.type as? TdApi.ChatTypeSupergroup
+        val isGroup = chat.type is TdApi.ChatTypeBasicGroup || supergroup != null
         val last = chat.lastMessage
+        val settings = chat.notificationSettings
+        val isMuted = !settings.useDefaultMuteFor && settings.muteFor > 0
+        val isPinned = chat.positions?.any { it.isPinned } == true
         return TgChatItem(
             id = chat.id,
             title = chat.title.ifBlank { "Чат" },
@@ -336,6 +341,9 @@ class TelegramManager(
             unread = chat.unreadCount.coerceAtLeast(0),
             photoId = chat.photo?.small?.id,
             isGroup = isGroup,
+            isChannel = supergroup?.isChannel == true,
+            isMuted = isMuted,
+            isPinned = isPinned,
         )
     }
 
@@ -429,7 +437,27 @@ class TelegramManager(
                 fileName = content.document.fileName.ifBlank { "file_${message.id}" },
                 mime = content.document.mimeType.ifBlank { "application/octet-stream" },
             )
-            is TdApi.MessageSticker -> base.copy(text = "Стикер", kind = "sticker")
+            is TdApi.MessageSticker -> {
+                val sticker = content.sticker
+                val format = when (sticker.format) {
+                    is TdApi.StickerFormatTgs -> "tgs"
+                    is TdApi.StickerFormatWebm -> "webm"
+                    else -> "webp"
+                }
+                base.copy(
+                    kind = "sticker",
+                    fileId = sticker.sticker.id,
+                    stickerThumbId = sticker.thumbnail?.file?.id,
+                    stickerFormat = format,
+                    mime = when (format) {
+                        "tgs" -> "application/x-tgsticker"
+                        "webm" -> "video/webm"
+                        else -> "image/webp"
+                    },
+                    width = sticker.width,
+                    height = sticker.height,
+                )
+            }
             is TdApi.MessageAnimation -> base.copy(text = "GIF", kind = "animation")
             is TdApi.MessageLocation -> base.copy(text = "Геопозиция", kind = "location")
             else -> base.copy(text = "[сообщение]", kind = "other")
@@ -611,6 +639,92 @@ class TelegramManager(
         }
     }
 
+    suspend fun markChatRead(chatId: Long): Boolean {
+        val td = client ?: return false
+        return try {
+            val chat = td.send(TdApi.GetChat(chatId))
+            val lastId = chat.lastMessage?.id ?: return true
+            val request = TdApi.ViewMessages()
+            request.chatId = chatId
+            request.messageIds = longArrayOf(lastId)
+            request.source = TdApi.MessageSourceChatList()
+            request.forceRead = true
+            td.send(request)
+            true
+        } catch (e: Exception) {
+            _error.value = tgError(e)
+            false
+        }
+    }
+
+    suspend fun setMuted(chatId: Long, muted: Boolean): Boolean {
+        val td = client ?: return false
+        return try {
+            val chat = td.send(TdApi.GetChat(chatId))
+            val s = chat.notificationSettings
+            val updated = TdApi.ChatNotificationSettings(
+                false,
+                if (muted) 365 * 24 * 60 * 60 else 0,
+                s.useDefaultSound,
+                s.soundId,
+                s.useDefaultShowPreview,
+                s.showPreview,
+                s.useDefaultMuteStories,
+                s.muteStories,
+                s.useDefaultStorySound,
+                s.storySoundId,
+                s.useDefaultShowStoryPoster,
+                s.showStoryPoster,
+                s.useDefaultDisablePinnedMessageNotifications,
+                s.disablePinnedMessageNotifications,
+                s.useDefaultDisableMentionNotifications,
+                s.disableMentionNotifications,
+            )
+            td.send(TdApi.SetChatNotificationSettings(chatId, updated))
+            true
+        } catch (e: Exception) {
+            _error.value = tgError(e)
+            false
+        }
+    }
+
+    suspend fun setPinned(chatId: Long, pinned: Boolean): Boolean {
+        val td = client ?: return false
+        return try {
+            td.send(TdApi.ToggleChatIsPinned(TdApi.ChatListMain(), chatId, pinned))
+            true
+        } catch (e: Exception) {
+            _error.value = tgError(e)
+            false
+        }
+    }
+
+    suspend fun clearHistory(chatId: Long): Boolean {
+        val td = client ?: return false
+        return try {
+            td.send(TdApi.DeleteChatHistory(chatId, false, false))
+            true
+        } catch (e: Exception) {
+            _error.value = tgError(e)
+            false
+        }
+    }
+
+    suspend fun deleteChat(chatId: Long, isGroup: Boolean): Boolean {
+        val td = client ?: return false
+        return try {
+            if (isGroup) {
+                td.send(TdApi.LeaveChat(chatId))
+            } else {
+                td.send(TdApi.DeleteChatHistory(chatId, true, false))
+            }
+            true
+        } catch (e: Exception) {
+            _error.value = tgError(e)
+            false
+        }
+    }
+
     suspend fun localFile(fileId: Int): String? {
         downloaded[fileId]?.let { path ->
             if (File(path).exists()) return path
@@ -683,7 +797,9 @@ class TelegramManager(
                 }
             }
         }
-        result.sortByDescending { it.date }
+        result.sortWith(
+            compareByDescending<TgChatItem> { it.isPinned }.thenByDescending { it.date },
+        )
         return result
     }
 

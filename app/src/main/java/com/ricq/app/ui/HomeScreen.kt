@@ -1,7 +1,9 @@
 package com.ricq.app.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,7 +23,14 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.ExitToApp
 import androidx.compose.material.icons.filled.Logout
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -30,10 +39,12 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -42,6 +53,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -54,6 +66,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -64,8 +77,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ricq.app.AppController
 import com.ricq.app.Screen
+import com.ricq.app.data.TelegramManager
 import com.ricq.app.data.TgChatItem
-import com.ricq.app.data.TgProfile
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -128,6 +141,7 @@ private fun ChatsTab(controller: AppController) {
     var chats by remember { mutableStateOf<List<TgChatItem>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
+    var menuChat by remember { mutableStateOf<TgChatItem?>(null) }
 
     LaunchedEffect(Unit) {
         while (isActive) {
@@ -204,7 +218,12 @@ private fun ChatsTab(controller: AppController) {
                         }
                     }
                     items(chats, key = { it.id }) { chat ->
-                        ChatRow(manager, chat) { controller.openChat(chat) }
+                        ChatRow(
+                            manager = manager,
+                            chat = chat,
+                            onClick = { controller.openChat(chat) },
+                            onLongClick = { menuChat = chat },
+                        )
                         HorizontalDivider(color = RicqLine)
                     }
                     item { Spacer(Modifier.height(16.dp)) }
@@ -212,18 +231,29 @@ private fun ChatsTab(controller: AppController) {
             }
         }
     }
+
+    menuChat?.let { chat ->
+        ChatActionsSheet(
+            manager = manager,
+            chat = chat,
+            onDismiss = { menuChat = null },
+            onChanged = { reload() },
+        )
+    }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ChatRow(
-    manager: com.ricq.app.data.TelegramManager,
+    manager: TelegramManager,
     chat: TgChatItem,
     onClick: () -> Unit,
+    onLongClick: () -> Unit = {},
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -239,12 +269,23 @@ private fun ChatRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                Text(
-                    text = formatTgChatTime(chat.date),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = RicqMuted,
-                    fontSize = 12.sp,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (chat.isMuted) {
+                        Icon(
+                            Icons.Default.NotificationsOff,
+                            contentDescription = "Без звука",
+                            tint = RicqMuted,
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Spacer(Modifier.width(3.dp))
+                    }
+                    Text(
+                        text = formatTgChatTime(chat.date),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = RicqMuted,
+                        fontSize = 12.sp,
+                    )
+                }
             }
             Spacer(Modifier.height(2.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -262,7 +303,7 @@ private fun ChatRow(
                             .padding(start = 8.dp)
                             .size(21.dp)
                             .clip(CircleShape)
-                            .background(RicqGreen),
+                            .background(if (chat.isMuted) RicqMuted else RicqGreen),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
@@ -275,6 +316,194 @@ private fun ChatRow(
                 }
             }
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChatActionsSheet(
+    manager: TelegramManager,
+    chat: TgChatItem,
+    onDismiss: () -> Unit,
+    onChanged: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var confirmClear by remember { mutableStateOf(false) }
+    var confirmLeave by remember { mutableStateOf(false) }
+
+    fun perform(action: suspend () -> Unit) {
+        scope.launch {
+            action()
+            onChanged()
+            onDismiss()
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = Color.White,
+        scrimColor = Color.Black.copy(alpha = 0.32f),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 20.dp),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TgAvatar(manager, chat.photoId, chat.title, size = 52.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = chat.title,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = RicqInk,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = when {
+                            chat.isChannel -> "Канал в Telegram"
+                            chat.isGroup -> "Группа в Telegram"
+                            else -> "Чат в Telegram"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = RicqMuted,
+                    )
+                }
+            }
+            HorizontalDivider(color = RicqLine)
+            Spacer(Modifier.height(6.dp))
+            SheetAction(
+                icon = if (chat.isMuted) {
+                    Icons.Default.Notifications
+                } else {
+                    Icons.Default.NotificationsOff
+                },
+                title = if (chat.isMuted) {
+                    "Включить уведомления"
+                } else {
+                    "Отключить уведомления"
+                },
+            ) {
+                perform { manager.setMuted(chat.id, !chat.isMuted) }
+            }
+            SheetAction(Icons.Default.DoneAll, "Отметить прочитанным") {
+                perform { manager.markChatRead(chat.id) }
+            }
+            SheetAction(
+                icon = Icons.Default.PushPin,
+                title = if (chat.isPinned) "Открепить" else "Закрепить",
+            ) {
+                perform { manager.setPinned(chat.id, !chat.isPinned) }
+            }
+            SheetAction(Icons.Default.DeleteSweep, "Очистить историю") {
+                confirmClear = true
+            }
+            SheetAction(
+                icon = if (chat.isGroup) Icons.Default.ExitToApp else Icons.Default.Delete,
+                title = when {
+                    chat.isChannel -> "Покинуть канал"
+                    chat.isGroup -> "Покинуть чат"
+                    else -> "Удалить чат"
+                },
+                danger = true,
+            ) {
+                confirmLeave = true
+            }
+        }
+    }
+
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("Очистить историю?") },
+            text = { Text("Сообщения этого чата исчезнут из RICQ. В Telegram они тоже удалятся у вас.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmClear = false
+                    perform { manager.clearHistory(chat.id) }
+                }) {
+                    Text("Очистить", color = RicqRed)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClear = false }) {
+                    Text("Отмена", color = RicqMuted)
+                }
+            },
+        )
+    }
+
+    if (confirmLeave) {
+        AlertDialog(
+            onDismissRequest = { confirmLeave = false },
+            title = {
+                Text(
+                    when {
+                        chat.isChannel -> "Покинуть канал?"
+                        chat.isGroup -> "Покинуть чат?"
+                        else -> "Удалить чат?"
+                    },
+                )
+            },
+            text = {
+                Text(
+                    when {
+                        chat.isChannel || chat.isGroup ->
+                            "Вы выйдете из этого чата в Telegram."
+                        else ->
+                            "Чат и его сообщения исчезнут из списка. Вернуть его можно будет только новым сообщением."
+                    },
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmLeave = false
+                    perform { manager.deleteChat(chat.id, chat.isGroup) }
+                }) {
+                    Text(if (chat.isGroup) "Выйти" else "Удалить", color = RicqRed)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmLeave = false }) {
+                    Text("Отмена", color = RicqMuted)
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun SheetAction(
+    icon: ImageVector,
+    title: String,
+    danger: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = if (danger) RicqRed else RicqGreenDark,
+            modifier = Modifier.size(22.dp),
+        )
+        Spacer(Modifier.width(16.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyLarge,
+            color = if (danger) RicqRed else RicqInk,
+        )
     }
 }
 
@@ -341,7 +570,11 @@ private fun SearchTab(controller: AppController) {
         when {
             results.isNotEmpty() -> LazyColumn(Modifier.fillMaxSize()) {
                 items(results, key = { it.id }) { chat ->
-                    ChatRow(manager, chat) { controller.openChat(chat) }
+                    ChatRow(
+                        manager = manager,
+                        chat = chat,
+                        onClick = { controller.openChat(chat) },
+                    )
                     HorizontalDivider(color = RicqLine)
                 }
             }

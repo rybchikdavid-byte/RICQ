@@ -8,6 +8,9 @@ data class TgChatItem(
     val unread: Int,
     val photoId: Int?,
     val isGroup: Boolean,
+    val isChannel: Boolean = false,
+    val isMuted: Boolean = false,
+    val isPinned: Boolean = false,
 )
 
 data class TgMessageItem(
@@ -24,6 +27,8 @@ data class TgMessageItem(
     val duration: Int,
     val width: Int,
     val height: Int,
+    val stickerThumbId: Int? = null,
+    val stickerFormat: String = "",
 )
 
 data class TgProfile(
