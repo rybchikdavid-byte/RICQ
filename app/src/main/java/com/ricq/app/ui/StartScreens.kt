@@ -536,7 +536,7 @@ fun SettingsScreen(controller: AppController) {
                 subtitle = "Переходы, появление карточек и живой фон",
                 checked = controller.animationsEnabled,
             ) {
-                controller.setAnimationsEnabled(it)
+                controller.updateAnimationsEnabled(it)
             }
             SettingSwitch(
                 title = "Motion blur",
@@ -544,7 +544,7 @@ fun SettingsScreen(controller: AppController) {
                 checked = controller.motionBlurEnabled,
                 enabled = controller.animationsEnabled,
             ) {
-                controller.setMotionBlurEnabled(it)
+                controller.updateMotionBlurEnabled(it)
             }
 
             Spacer(Modifier.height(24.dp))

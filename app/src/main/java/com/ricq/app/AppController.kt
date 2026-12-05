@@ -47,13 +47,13 @@ class AppController(val app: Application) {
     var motionBlurEnabled by mutableStateOf(prefs.motionBlurEnabled && prefs.animationsEnabled)
         private set
 
-    fun setAnimationsEnabled(value: Boolean) {
+    fun updateAnimationsEnabled(value: Boolean) {
         animationsEnabled = value
         prefs.animationsEnabled = value
-        if (!value) setMotionBlurEnabled(false)
+        if (!value) updateMotionBlurEnabled(false)
     }
 
-    fun setMotionBlurEnabled(value: Boolean) {
+    fun updateMotionBlurEnabled(value: Boolean) {
         val allowed = value && animationsEnabled
         motionBlurEnabled = allowed
         prefs.motionBlurEnabled = allowed
