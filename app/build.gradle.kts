@@ -21,7 +21,7 @@ fun quoted(value: String): String =
 
 android {
     namespace = "com.ricq.app"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.ricq.app"
