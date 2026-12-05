@@ -314,54 +314,59 @@ fun ChatScreen(controller: AppController, target: Screen.Chat) {
 
     val entries = remember(messages) { buildEntries(messages) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.White)
-            .imePadding(),
-    ) {
-        Surface(color = Color.White, shadowElevation = 1.dp) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(64.dp)
-                    .padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = { controller.leaveChat() }) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Назад",
-                        tint = RicqInk,
-                    )
-                }
-                TgAvatar(manager, target.photoId, target.title, size = 42.dp)
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = target.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = RicqInk,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = if (target.isGroup) "Группа в Telegram" else "Telegram",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = RicqMuted,
-                        fontSize = 12.sp,
-                    )
-                }
-                IconButton(onClick = { showCall = true }) {
-                    Icon(Icons.Default.Call, contentDescription = "Позвонить", tint = RicqGreen)
-                }
+    Box(Modifier.fillMaxSize()) {
+        GlowBackground(animated = controller.animationsEnabled) { }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .imePadding(),
+        ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(68.dp)
+                .padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CircleIconButton(
+                icon = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = "Назад",
+                onClick = { controller.leaveChat() },
+                size = 42.dp,
+            )
+            Spacer(Modifier.width(8.dp))
+            TgAvatar(manager, target.photoId, target.title, size = 42.dp)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = target.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = RicqInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = if (target.isGroup) "Группа в Telegram" else "Telegram",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = RicqMuted,
+                    fontSize = 12.sp,
+                )
+            }
+            if (!target.isGroup) {
+                CircleIconButton(
+                    icon = Icons.Default.Call,
+                    contentDescription = "Позвонить",
+                    onClick = { showCall = true },
+                    size = 42.dp,
+                    tint = RicqGreen,
+                )
             }
         }
 
         Box(
             Modifier
                 .weight(1f)
-                .background(Color(0xFFF3F7F5)),
+                .background(Color.Transparent),
         ) {
             LazyColumn(
                 state = listState,
@@ -378,14 +383,16 @@ fun ChatScreen(controller: AppController, target: Screen.Chat) {
                         }
                     },
                 ) { entry ->
-                    when (entry) {
-                        is ChatEntry.Day -> DayChip(entry.label)
-                        is ChatEntry.Message -> MessageBubble(
-                            controller = controller,
-                            target = target,
-                            message = entry.item,
-                            onImage = { path -> viewerPath = path },
-                        )
+                    Box(Modifier.animateItem()) {
+                        when (entry) {
+                            is ChatEntry.Day -> DayChip(entry.label)
+                            is ChatEntry.Message -> MessageBubble(
+                                controller = controller,
+                                target = target,
+                                message = entry.item,
+                                onImage = { path -> viewerPath = path },
+                            )
+                        }
                     }
                 }
             }
@@ -419,7 +426,7 @@ fun ChatScreen(controller: AppController, target: Screen.Chat) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFFFFEEF0))
+                    .background(RicqRed.copy(alpha = 0.12f))
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -442,52 +449,56 @@ fun ChatScreen(controller: AppController, target: Screen.Chat) {
             }
         }
 
-        Surface(color = Color.White, shadowElevation = 8.dp) {
+        Surface(
+            color = RicqBg.copy(alpha = 0.96f),
+            shadowElevation = 0.dp,
+            border = BorderStroke(1.dp, RicqLine),
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.Bottom,
             ) {
-                IconButton(onClick = { showAttach = true }, enabled = !sending) {
-                    Icon(Icons.Default.AttachFile, contentDescription = "Прикрепить", tint = RicqGreen)
-                }
-                OutlinedTextField(
+                CircleIconButton(
+                    icon = Icons.Default.AttachFile,
+                    contentDescription = "Прикрепить",
+                    onClick = { showAttach = true },
+                    size = 44.dp,
+                )
+                Spacer(Modifier.width(8.dp))
+                RicqTextField(
                     value = input,
                     onValueChange = { input = it.take(4000) },
                     modifier = Modifier.weight(1f),
-                    placeholder = {
-                        Text(if (recording) "Идёт запись…" else "Сообщение")
-                    },
+                    placeholder = if (recording) "Идёт запись…" else "Сообщение",
                     enabled = !recording,
+                    singleLine = false,
                     maxLines = 5,
-                    shape = RoundedCornerShape(24.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = RicqSurface,
-                        unfocusedContainerColor = RicqSurface,
-                        focusedBorderColor = Color.Transparent,
-                        unfocusedBorderColor = Color.Transparent,
-                    ),
                 )
-                Spacer(Modifier.width(4.dp))
-                if (input.isNotBlank() && !recording) {
-                    IconButton(onClick = { sendText() }, enabled = !sending) {
-                        Icon(
-                            Icons.Default.Send,
-                            contentDescription = "Отправить",
-                            tint = if (sending) RicqMuted else RicqGreen,
-                        )
-                    }
-                } else {
-                    IconButton(onClick = { toggleRecording() }) {
-                        Icon(
-                            if (recording) Icons.Default.Stop else Icons.Default.Mic,
-                            contentDescription = if (recording) "Отправить голосовое" else "Записать голосовое",
-                            tint = if (recording) RicqRed else RicqGreen,
-                        )
-                    }
-                }
+                Spacer(Modifier.width(8.dp))
+                val sendMode = input.isNotBlank() && !recording
+                CircleIconButton(
+                    icon = when {
+                        recording -> Icons.Default.Stop
+                        sendMode -> Icons.Default.Send
+                        else -> Icons.Default.Mic
+                    },
+                    contentDescription = when {
+                        recording -> "Отправить голосовое"
+                        sendMode -> "Отправить"
+                        else -> "Записать голосовое"
+                    },
+                    onClick = {
+                        if (sendMode) sendText() else toggleRecording()
+                    },
+                    size = 46.dp,
+                    filled = true,
+                    containerColor = if (recording) RicqRed else RicqGreen,
+                    contentColor = if (recording) Color.White else RicqOnGreen,
+                )
             }
+        }
         }
     }
 
@@ -580,7 +591,8 @@ private fun DayChip(label: String) {
     ) {
         Surface(
             shape = RoundedCornerShape(12.dp),
-            color = RicqSurface,
+            color = RicqSurface.copy(alpha = 0.82f),
+            border = BorderStroke(1.dp, RicqLine),
         ) {
             Text(
                 text = label,
@@ -634,7 +646,7 @@ private fun MessageBubble(
 ) {
     val manager = controller.telegram
     val mine = message.outgoing
-    val fg = if (mine) Color.White else RicqInk
+    val fg = if (mine) RicqOnGreen else RicqInk
 
     if (message.kind == "sticker") {
         Row(
@@ -675,12 +687,12 @@ private fun MessageBubble(
     ) {
         Surface(
             shape = RoundedCornerShape(
-                topStart = 18.dp,
-                topEnd = 18.dp,
-                bottomStart = if (mine) 18.dp else 4.dp,
-                bottomEnd = if (mine) 4.dp else 18.dp,
+                topStart = 22.dp,
+                topEnd = 22.dp,
+                bottomStart = if (mine) 22.dp else 6.dp,
+                bottomEnd = if (mine) 6.dp else 22.dp,
             ),
-            color = if (mine) RicqGreen else Color.White,
+            color = if (mine) RicqGreen else RicqSurface.copy(alpha = 0.92f),
             border = if (mine) null else BorderStroke(1.dp, RicqLine),
             modifier = Modifier.widthIn(max = 320.dp),
         ) {
@@ -737,14 +749,14 @@ private fun MessageBubble(
                     Text(
                         text = formatTgClock(message.date),
                         fontSize = 11.sp,
-                        color = if (mine) Color.White.copy(alpha = 0.78f) else RicqMuted,
+                        color = if (mine) RicqOnGreen.copy(alpha = 0.62f) else RicqMuted,
                     )
                     if (mine) {
                         Spacer(Modifier.width(4.dp))
                         Icon(
                             Icons.Default.Done,
                             contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.85f),
+                            tint = RicqOnGreen.copy(alpha = 0.7f),
                             modifier = Modifier.size(14.dp),
                         )
                     }
@@ -885,7 +897,7 @@ private fun AudioContent(manager: TelegramManager, message: TgMessageItem) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(if (mine) Color.White.copy(alpha = 0.2f) else RicqSurface)
+            .background(if (mine) RicqOnGreen.copy(alpha = 0.08f) else RicqSurface)
             .clickable {
                 if (playing) {
                     runCatching { player?.stop() }
@@ -930,12 +942,12 @@ private fun AudioContent(manager: TelegramManager, message: TgMessageItem) {
             modifier = Modifier
                 .size(36.dp)
                 .clip(CircleShape)
-                .background(if (mine) Color.White.copy(alpha = 0.25f) else RicqMint),
+                .background(if (mine) RicqOnGreen.copy(alpha = 0.12f) else RicqMint),
             contentAlignment = Alignment.Center,
         ) {
             if (loading) {
                 CircularProgressIndicator(
-                    color = if (mine) Color.White else RicqGreen,
+                    color = if (mine) RicqOnGreen else RicqGreen,
                     strokeWidth = 2.dp,
                     modifier = Modifier.size(18.dp),
                 )
@@ -943,7 +955,7 @@ private fun AudioContent(manager: TelegramManager, message: TgMessageItem) {
                 Icon(
                     if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
                     contentDescription = null,
-                    tint = if (mine) Color.White else RicqGreen,
+                    tint = if (mine) RicqOnGreen else RicqGreen,
                 )
             }
         }
@@ -952,12 +964,12 @@ private fun AudioContent(manager: TelegramManager, message: TgMessageItem) {
             Text(
                 text = if (message.kind == "voice") "Голосовое сообщение" else "Аудио",
                 style = MaterialTheme.typography.bodyMedium,
-                color = if (mine) Color.White else RicqInk,
+                color = if (mine) RicqOnGreen else RicqInk,
             )
             Text(
                 text = "${message.duration} сек",
                 style = MaterialTheme.typography.bodyMedium,
-                color = if (mine) Color.White.copy(alpha = 0.78f) else RicqMuted,
+                color = if (mine) RicqOnGreen.copy(alpha = 0.62f) else RicqMuted,
                 fontSize = 12.sp,
             )
         }
@@ -975,7 +987,7 @@ private fun FileContent(manager: TelegramManager, message: TgMessageItem) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(if (mine) Color.White.copy(alpha = 0.2f) else RicqSurface)
+            .background(if (mine) RicqOnGreen.copy(alpha = 0.08f) else RicqSurface)
             .clickable {
                 val fileId = message.fileId
                 if (fileId == null) {
@@ -999,7 +1011,7 @@ private fun FileContent(manager: TelegramManager, message: TgMessageItem) {
         Icon(
             if (message.kind == "video") Icons.Default.PlayArrow else Icons.Default.InsertDriveFile,
             contentDescription = null,
-            tint = if (mine) Color.White else RicqGreen,
+            tint = if (mine) RicqOnGreen else RicqGreen,
             modifier = Modifier.size(28.dp),
         )
         Spacer(Modifier.width(10.dp))
@@ -1007,7 +1019,7 @@ private fun FileContent(manager: TelegramManager, message: TgMessageItem) {
             Text(
                 text = message.fileName ?: if (message.kind == "video") "Видео" else "Файл",
                 style = MaterialTheme.typography.bodyMedium,
-                color = if (mine) Color.White else RicqInk,
+                color = if (mine) RicqOnGreen else RicqInk,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -1020,7 +1032,7 @@ private fun FileContent(manager: TelegramManager, message: TgMessageItem) {
                     "Открыть файл"
                 },
                 style = MaterialTheme.typography.bodyMedium,
-                color = if (mine) Color.White.copy(alpha = 0.78f) else RicqMuted,
+                color = if (mine) RicqOnGreen.copy(alpha = 0.62f) else RicqMuted,
                 fontSize = 12.sp,
             )
         }

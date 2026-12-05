@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ricq_green">#12B34A</color>
-    <color name="ricq_green_dark">#0A8F3A</color>
-    <color name="ricq_red">#D62034</color>
+    <color name="ricq_green">#A8F25C</color>
+    <color name="ricq_green_dark">#8BDD45</color>
+    <color name="ricq_red">#FF6B6B</color>
+    <color name="ricq_bg">#050A07</color>
     <color name="black">#000000</color>
     <color name="white">#FFFFFF</color>
 </resources>

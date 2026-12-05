@@ -42,6 +42,23 @@ class AppController(val app: Application) {
     var error by mutableStateOf<String?>(null)
     var activeChatId: Long? = null
 
+    var animationsEnabled by mutableStateOf(prefs.animationsEnabled)
+        private set
+    var motionBlurEnabled by mutableStateOf(prefs.motionBlurEnabled && prefs.animationsEnabled)
+        private set
+
+    fun setAnimationsEnabled(value: Boolean) {
+        animationsEnabled = value
+        prefs.animationsEnabled = value
+        if (!value) setMotionBlurEnabled(false)
+    }
+
+    fun setMotionBlurEnabled(value: Boolean) {
+        val allowed = value && animationsEnabled
+        motionBlurEnabled = allowed
+        prefs.motionBlurEnabled = allowed
+    }
+
     init {
         scope.launch {
             telegram.status.collect { status ->

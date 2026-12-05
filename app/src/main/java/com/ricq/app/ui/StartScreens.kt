@@ -1,6 +1,19 @@
 package com.ricq.app.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -54,31 +68,50 @@ import kotlinx.coroutines.launch
 fun RicqRoot(controller: AppController) {
     LaunchedEffect(Unit) { controller.bootstrap() }
     val status by controller.telegram.status.collectAsState()
+    val screen = controller.screen
 
-    when (val screen = controller.screen) {
-        Screen.Loading -> SplashScreen()
-        Screen.Setup -> SetupScreen(controller)
-        Screen.Settings -> {
-            BackHandler { controller.screen = Screen.Home }
-            if (status == TgStatus.Ready) {
-                SettingsScreen(controller)
+    AnimatedContent(
+        targetState = screen,
+        transitionSpec = {
+            if (!controller.animationsEnabled) {
+                EnterTransition.None togetherWith ExitTransition.None
             } else {
-                AuthGate(controller, status)
+                (
+                    fadeIn(tween(300)) +
+                        scaleIn(initialScale = 0.985f, animationSpec = tween(340))
+                    ) togetherWith fadeOut(tween(180))
             }
-        }
-        Screen.Home -> {
-            if (status == TgStatus.Ready) {
-                HomeScreen(controller)
-            } else {
-                AuthGate(controller, status)
-            }
-        }
-        is Screen.Chat -> {
-            BackHandler { controller.leaveChat() }
-            if (status == TgStatus.Ready) {
-                ChatScreen(controller, screen)
-            } else {
-                AuthGate(controller, status)
+        },
+        modifier = Modifier.fillMaxSize(),
+        label = "screens",
+    ) { current ->
+        MotionBlurIn(enabled = controller.motionBlurEnabled) {
+            when (current) {
+                Screen.Loading -> SplashScreen()
+                Screen.Setup -> SetupScreen(controller)
+                Screen.Settings -> {
+                    BackHandler { controller.screen = Screen.Home }
+                    if (status == TgStatus.Ready) {
+                        SettingsScreen(controller)
+                    } else {
+                        AuthGate(controller, status)
+                    }
+                }
+                Screen.Home -> {
+                    if (status == TgStatus.Ready) {
+                        HomeScreen(controller)
+                    } else {
+                        AuthGate(controller, status)
+                    }
+                }
+                is Screen.Chat -> {
+                    BackHandler { controller.leaveChat() }
+                    if (status == TgStatus.Ready) {
+                        ChatScreen(controller, current)
+                    } else {
+                        AuthGate(controller, status)
+                    }
+                }
             }
         }
     }
@@ -97,12 +130,30 @@ private fun AuthGate(controller: AppController, status: TgStatus) {
 
 @Composable
 fun SplashScreen() {
-    Box(
-        modifier = Modifier.fillMaxSize().background(Color.White),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            BrandLogo(size = 112.dp)
+    val transition = rememberInfiniteTransition(label = "splash")
+    val scale by transition.animateFloat(
+        initialValue = 0.96f,
+        targetValue = 1.04f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(2200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "logoPulse",
+    )
+    GlowBackground(animated = true) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Box(
+                modifier = Modifier.graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                },
+            ) {
+                BrandLogo(size = 112.dp)
+            }
             Spacer(Modifier.height(20.dp))
             Text(
                 text = "RICQ",
@@ -142,7 +193,7 @@ private fun SetupScreen(controller: AppController) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.White)
+            .background(RicqBg)
             .verticalScroll(rememberScrollState())
             .imePadding()
             .padding(24.dp),
@@ -183,25 +234,23 @@ private fun SetupScreen(controller: AppController) {
         )
         Spacer(Modifier.height(14.dp))
 
-        OutlinedTextField(
+        RicqTextField(
             value = id,
             onValueChange = { id = it.filter { ch -> ch.isDigit() } },
-            label = { Text("API_ID") },
-            placeholder = { Text("12345678") },
+            label = "API_ID",
+            placeholder = "12345678",
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
         )
         Spacer(Modifier.height(10.dp))
-        OutlinedTextField(
+        RicqTextField(
             value = hash,
             onValueChange = { hash = it },
-            label = { Text("API_HASH") },
-            placeholder = { Text("0123456789abcdef…") },
+            label = "API_HASH",
+            placeholder = "0123456789abcdef…",
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
         )
 
         Spacer(Modifier.height(14.dp))
@@ -282,7 +331,7 @@ private fun LoginScreen(controller: AppController, status: TgStatus) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.White)
+            .background(RicqBg)
             .verticalScroll(rememberScrollState())
             .imePadding()
             .padding(24.dp),
@@ -305,10 +354,10 @@ private fun LoginScreen(controller: AppController, status: TgStatus) {
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(22.dp))
-        OutlinedTextField(
+        RicqTextField(
             value = value,
             onValueChange = { value = it.take(128) },
-            label = { Text(label) },
+            label = label,
             singleLine = true,
             visualTransformation = if (status == TgStatus.WaitPassword) {
                 PasswordVisualTransformation()
@@ -327,7 +376,6 @@ private fun LoginScreen(controller: AppController, status: TgStatus) {
             ),
             keyboardActions = KeyboardActions(onDone = { submit() }),
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
         )
         Spacer(Modifier.height(14.dp))
         ErrorText(localError ?: remoteError)
@@ -367,7 +415,7 @@ private fun TelegramErrorScreen(controller: AppController) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.White)
+            .background(RicqBg)
             .padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -407,7 +455,7 @@ fun SettingsScreen(controller: AppController) {
     val connection by controller.telegram.connection.collectAsState()
     val status by controller.telegram.status.collectAsState()
 
-    Column(Modifier.fillMaxSize().background(Color.White)) {
+    Column(Modifier.fillMaxSize().background(RicqBg)) {
         RicqTopBar(
             title = "Настройки",
             onBack = { controller.screen = Screen.Home },
@@ -432,24 +480,22 @@ fun SettingsScreen(controller: AppController) {
                 color = RicqMuted,
             )
             Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
+            RicqTextField(
                 value = id,
                 onValueChange = { id = it.filter { ch -> ch.isDigit() } },
-                label = { Text("API_ID") },
+                label = "API_ID",
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-            )
+                )
             Spacer(Modifier.height(10.dp))
-            OutlinedTextField(
+            RicqTextField(
                 value = hash,
                 onValueChange = { hash = it },
-                label = { Text("API_HASH") },
+                label = "API_HASH",
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-            )
+                )
             Spacer(Modifier.height(12.dp))
             ErrorText(localError)
             Spacer(Modifier.height(8.dp))
@@ -469,33 +515,36 @@ fun SettingsScreen(controller: AppController) {
                 color = RicqInk,
             )
             Spacer(Modifier.height(6.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
+            SettingSwitch(
+                title = "Звуки ICQ",
+                subtitle = "Входящее «о-оу», отправка «тук» и приветствие",
+                checked = sound,
             ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = "Звуки ICQ",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = RicqInk,
-                    )
-                    Text(
-                        text = "Входящее «о-оу», отправка «тук» и приветствие",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = RicqMuted,
-                    )
-                }
-                Switch(
-                    checked = sound,
-                    onCheckedChange = {
-                        sound = it
-                        controller.prefs.soundEnabled = it
-                    },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.White,
-                        checkedTrackColor = RicqGreen,
-                    ),
-                )
+                sound = it
+                controller.prefs.soundEnabled = it
+            }
+
+            Spacer(Modifier.height(24.dp))
+            Text(
+                text = "Интерфейс",
+                style = MaterialTheme.typography.titleMedium,
+                color = RicqInk,
+            )
+            Spacer(Modifier.height(6.dp))
+            SettingSwitch(
+                title = "Плавные анимации",
+                subtitle = "Переходы, появление карточек и живой фон",
+                checked = controller.animationsEnabled,
+            ) {
+                controller.setAnimationsEnabled(it)
+            }
+            SettingSwitch(
+                title = "Motion blur",
+                subtitle = "Мягкое размытие при открытии экранов",
+                checked = controller.motionBlurEnabled,
+                enabled = controller.animationsEnabled,
+            ) {
+                controller.setMotionBlurEnabled(it)
             }
 
             Spacer(Modifier.height(24.dp))
@@ -530,12 +579,54 @@ fun SettingsScreen(controller: AppController) {
             Spacer(Modifier.height(4.dp))
             Text(
                 text = "RICQ ${com.ricq.app.BuildConfig.VERSION_NAME} — кастомный клиент " +
-                    "Telegram в стиле ICQ New: бело-зелёный интерфейс, ромашка и звуки. " +
-                    "Сообщения, фото, файлы и голосовые идут через ваш аккаунт Telegram.",
+                    "Telegram в стиле ICQ New: тёмно-зелёный интерфейс, неоновые акценты, " +
+                    "ромашка и звуки. Сообщения, фото, файлы и голосовые идут через ваш " +
+                    "аккаунт Telegram.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = RicqMuted,
             )
             Spacer(Modifier.height(28.dp))
         }
+    }
+}
+
+@Composable
+private fun SettingSwitch(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    enabled: Boolean = true,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = if (enabled) RicqInk else RicqMuted,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = RicqMuted,
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            enabled = enabled,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = RicqOnGreen,
+                checkedTrackColor = RicqGreen,
+                uncheckedThumbColor = RicqMuted,
+                uncheckedTrackColor = RicqSurfaceHi,
+                uncheckedBorderColor = RicqLine,
+            ),
+        )
     }
 }

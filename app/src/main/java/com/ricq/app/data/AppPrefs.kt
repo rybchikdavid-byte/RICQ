@@ -20,4 +20,12 @@ class AppPrefs(context: Context) {
     var soundEnabled: Boolean
         get() = sp.getBoolean("sounds", true)
         set(value) = sp.edit().putBoolean("sounds", value).apply()
+
+    var animationsEnabled: Boolean
+        get() = sp.getBoolean("animations", true)
+        set(value) = sp.edit().putBoolean("animations", value).apply()
+
+    var motionBlurEnabled: Boolean
+        get() = sp.getBoolean("motion_blur", true)
+        set(value) = sp.edit().putBoolean("motion_blur", value).apply()
 }

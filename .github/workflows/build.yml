@@ -35,24 +35,31 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: warn
 
+      - name: Read version
+        id: ver
+        run: |
+          VERSION=$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
+          echo "name=$VERSION" >> "$GITHUB_OUTPUT"
+
       - name: Publish release
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.2.${{ github.run_number }}
-          name: RICQ v0.2.${{ github.run_number }}
+          tag_name: v${{ steps.ver.outputs.name }}
+          name: RICQ v${{ steps.ver.outputs.name }}
           files: app/build/outputs/apk/debug/app-debug.apk
           body: |
-            RICQ — кастомный клиент Telegram в стиле ICQ New.
+            RICQ 0.3 — тёмный неоново-зелёный редизайн в духе нового ICQ.
 
-            Что уже работает:
-            - вход в свой аккаунт Telegram по номеру, коду и паролю 2FA;
-            - чаты и сообщения Telegram в бело-зелёном интерфейсе ICQ;
-            - текст, фото, файлы и голосовые;
-            - аватары, поиск по чатам и @username;
+            Что нового:
+            - тёмная тема с мягким зелёным свечением и стеклянными карточками;
+            - плавающая нижняя навигация и круглая кнопка «+»;
+            - чаты и сообщения в новых пузырях, неоновые акценты;
+            - плавные анимации экранов, карточек и списка сообщений;
+            - motion blur при открытии экранов;
+            - в настройках можно выключить анимации и motion blur;
             - долгое нажатие на чат: уведомления, прочитано, закрепление, очистка, выход;
             - стикеры Telegram: анимированные TGS и WebP;
-            - оригинальные звуки ICQ: входящее «о-оу» и отправка «тук»;
-            - иконка-ромашка: красные лепестки и один зелёный.
+            - оригинальные звуки ICQ: входящее «о-оу» и отправка «тук».
 
-            Звонки через Telegram (tgcalls) — следующий этап.
+            Звонки через Telegram — следующий этап.

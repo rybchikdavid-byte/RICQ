@@ -4,7 +4,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -12,38 +12,45 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-val RicqGreen = Color(0xFF12B34A)
-val RicqGreenDark = Color(0xFF0A8F3A)
-val RicqMint = Color(0xFFE6F8EB)
-val RicqMintStrong = Color(0xFFD2F3DC)
-val RicqRed = Color(0xFFD62034)
-val RicqInk = Color(0xFF111714)
-val RicqMuted = Color(0xFF7B8781)
-val RicqSurface = Color(0xFFF4F7F5)
-val RicqLine = Color(0xFFE3E9E5)
-val RicqOnline = Color(0xFF21C45D)
+// RICQ dark "night garden" palette: near-black green, lime accent, glass cards.
+val RicqBg = Color(0xFF050A07)
+val RicqBgDeep = Color(0xFF020504)
+val RicqSurface = Color(0xFF0D1811)
+val RicqSurfaceHi = Color(0xFF13251A)
+val RicqLine = Color(0xFF20382A)
+val RicqGreen = Color(0xFFA8F25C)
+val RicqGreenDark = Color(0xFF8BDD45)
+val RicqGreenSoft = Color(0xFF1D3B25)
+val RicqMint = Color(0xFF14281B)
+val RicqMintStrong = Color(0xFF1B3624)
+val RicqRed = Color(0xFFFF6B6B)
+val RicqInk = Color(0xFFF2FFF6)
+val RicqMuted = Color(0xFF8CA598)
+val RicqOnGreen = Color(0xFF07120A)
+val RicqOnline = Color(0xFFA8F25C)
+val RicqGlow = Color(0xFF38E06E)
 
 @Composable
 fun RicqTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = lightColorScheme(
+        colorScheme = darkColorScheme(
             primary = RicqGreen,
-            onPrimary = Color.White,
-            primaryContainer = RicqMint,
-            onPrimaryContainer = RicqInk,
+            onPrimary = RicqOnGreen,
+            primaryContainer = RicqGreenSoft,
+            onPrimaryContainer = RicqGreen,
             secondary = RicqGreenDark,
-            onSecondary = Color.White,
+            onSecondary = RicqOnGreen,
             secondaryContainer = RicqMintStrong,
             onSecondaryContainer = RicqInk,
-            background = Color.White,
+            background = RicqBg,
             onBackground = RicqInk,
-            surface = Color.White,
+            surface = RicqSurface,
             onSurface = RicqInk,
-            surfaceVariant = RicqSurface,
+            surfaceVariant = RicqSurfaceHi,
             onSurfaceVariant = RicqMuted,
             outline = RicqLine,
             error = RicqRed,
-            onError = Color.White,
+            onError = Color(0xFF1A0505),
         ),
         typography = Typography(
             headlineLarge = TextStyle(

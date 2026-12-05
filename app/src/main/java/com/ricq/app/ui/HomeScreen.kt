@@ -1,13 +1,27 @@
 package com.ricq.app.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,6 +36,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
@@ -42,14 +58,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -66,6 +76,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
@@ -87,56 +98,153 @@ import kotlinx.coroutines.launch
 fun HomeScreen(controller: AppController) {
     var tab by remember { mutableStateOf(0) }
 
-    Scaffold(
-        containerColor = Color.White,
-        bottomBar = {
-            NavigationBar(containerColor = Color.White, tonalElevation = 0.dp) {
-                NavigationBarItem(
-                    selected = tab == 0,
-                    onClick = { tab = 0 },
-                    icon = { Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null) },
-                    label = { Text("Чаты") },
-                    colors = navColors(),
-                )
-                NavigationBarItem(
-                    selected = tab == 1,
-                    onClick = { tab = 1 },
-                    icon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                    label = { Text("Поиск") },
-                    colors = navColors(),
-                )
-                NavigationBarItem(
-                    selected = tab == 2,
-                    onClick = { tab = 2 },
-                    icon = { Icon(Icons.Outlined.Person, contentDescription = null) },
-                    label = { Text("Профиль") },
-                    colors = navColors(),
-                )
+    GlowBackground(animated = controller.animationsEnabled) {
+        Box(Modifier.fillMaxSize()) {
+            AnimatedContent(
+                targetState = tab,
+                transitionSpec = {
+                    if (!controller.animationsEnabled) {
+                        EnterTransition.None togetherWith ExitTransition.None
+                    } else {
+                        (
+                            fadeIn(tween(280)) +
+                                scaleIn(initialScale = 0.985f, animationSpec = tween(320))
+                            ) togetherWith fadeOut(tween(160))
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+                label = "homeTabs",
+            ) { current ->
+                when (current) {
+                    0 -> ChatsTab(controller, onOpenSearch = { tab = 1 })
+                    1 -> SearchTab(controller)
+                    else -> ProfileTab(controller)
+                }
             }
-        },
-    ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
-            when (tab) {
-                0 -> ChatsTab(controller)
-                1 -> SearchTab(controller)
-                else -> ProfileTab(controller)
-            }
+
+            FloatingNavBar(
+                selected = tab,
+                onSelect = { tab = it },
+                onPlus = { tab = 1 },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
         }
     }
 }
 
 @Composable
-private fun navColors() = NavigationBarItemDefaults.colors(
-    selectedIconColor = RicqGreen,
-    selectedTextColor = RicqGreen,
-    indicatorColor = RicqMint,
-    unselectedIconColor = RicqMuted,
-    unselectedTextColor = RicqMuted,
-)
+private fun FloatingNavBar(
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    onPlus: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Surface(
+            shape = RoundedCornerShape(30.dp),
+            color = RicqBgDeep.copy(alpha = 0.94f),
+            border = BorderStroke(1.dp, RicqLine),
+            modifier = Modifier
+                .weight(1f)
+                .height(64.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                NavItem(Icons.Outlined.ChatBubbleOutline, "Чаты", selected == 0) {
+                    onSelect(0)
+                }
+                NavItem(Icons.Outlined.Search, "Поиск", selected == 1) {
+                    onSelect(1)
+                }
+                NavItem(Icons.Outlined.Person, "Профиль", selected == 2) {
+                    onSelect(2)
+                }
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        Box(
+            modifier = Modifier
+                .size(64.dp)
+                .clip(CircleShape)
+                .background(RicqGreen)
+                .clickable(onClick = onPlus),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Default.Add,
+                contentDescription = "Новый чат",
+                tint = RicqOnGreen,
+                modifier = Modifier.size(28.dp),
+            )
+        }
+    }
+}
 
 @Composable
-private fun ChatsTab(controller: AppController) {
+private fun RowScope.NavItem(
+    icon: ImageVector,
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val tint by animateColorAsState(
+        targetValue = if (selected) RicqGreen else RicqMuted,
+        animationSpec = tween(220),
+        label = "navTint",
+    )
+    val scale by animateFloatAsState(
+        targetValue = if (selected) 1.08f else 1f,
+        animationSpec = tween(220),
+        label = "navScale",
+    )
+    Row(
+        modifier = Modifier
+            .weight(1f)
+            .padding(horizontal = 3.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(if (selected) RicqGreen.copy(alpha = 0.10f) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        Icon(
+            icon,
+            contentDescription = label,
+            tint = tint,
+            modifier = Modifier
+                .size(22.dp)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                },
+        )
+        if (selected) {
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = label,
+                color = tint,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChatsTab(controller: AppController, onOpenSearch: () -> Unit) {
     val manager = controller.telegram
+    val me by manager.me.collectAsState()
     val scope = rememberCoroutineScope()
     var chats by remember { mutableStateOf<List<TgChatItem>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
@@ -144,6 +252,7 @@ private fun ChatsTab(controller: AppController) {
     var menuChat by remember { mutableStateOf<TgChatItem?>(null) }
 
     LaunchedEffect(Unit) {
+        if (manager.me.value == null) manager.loadProfile()
         while (isActive) {
             try {
                 val fresh = manager.loadChats()
@@ -166,70 +275,217 @@ private fun ChatsTab(controller: AppController) {
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
-        Surface(color = Color.White, shadowElevation = 1.dp) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(64.dp)
-                    .padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                DaisyLogo(40.dp)
-                Spacer(Modifier.width(10.dp))
+    val firstName = me?.name
+        ?.trim()
+        ?.split(Regex("\\s+"))
+        ?.firstOrNull()
+        ?.takeIf { it.isNotBlank() }
+        ?: "друг"
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = 14.dp,
+            bottom = 108.dp,
+        ),
+    ) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(54.dp)
+                        .clip(CircleShape)
+                        .border(1.5.dp, RicqGreen.copy(alpha = 0.65f), CircleShape)
+                        .padding(3.dp),
+                ) {
+                    TgAvatar(
+                        manager = manager,
+                        photoId = me?.photoId,
+                        name = me?.name ?: "RICQ",
+                        size = 48.dp,
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        text = "RICQ",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = RicqInk,
-                        fontWeight = FontWeight.ExtraBold,
+                        text = "Привет, $firstName",
+                        color = RicqMuted,
+                        fontSize = 13.sp,
                     )
                     Text(
-                        text = if (chats.isEmpty()) "Telegram" else "Telegram · ${chats.size} чатов",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = RicqMuted,
-                        fontSize = 12.sp,
+                        text = "Что нового?",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = RicqInk,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-                IconButton(onClick = { reload() }) {
-                    Icon(Icons.Default.Refresh, contentDescription = "Обновить", tint = RicqGreen)
+                CircleIconButton(
+                    icon = Icons.Default.Search,
+                    contentDescription = "Поиск",
+                    onClick = onOpenSearch,
+                    size = 44.dp,
+                )
+                Spacer(Modifier.width(8.dp))
+                CircleIconButton(
+                    icon = Icons.Default.Settings,
+                    contentDescription = "Настройки",
+                    onClick = { controller.screen = Screen.Settings },
+                    size = 44.dp,
+                )
+            }
+        }
+
+        item { Spacer(Modifier.height(18.dp)) }
+
+        item {
+            GlassCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onOpenSearch),
+            ) {
+                Row(
+                    modifier = Modifier.padding(18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(CircleShape)
+                            .background(RicqGreen.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Default.Search,
+                            contentDescription = null,
+                            tint = RicqGreen,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = "Найти в Telegram",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = RicqInk,
+                        )
+                        Text(
+                            text = "Люди, каналы и группы",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = RicqMuted,
+                        )
+                    }
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowForward,
+                        contentDescription = null,
+                        tint = RicqMuted,
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
-                IconButton(onClick = { controller.screen = Screen.Settings }) {
-                    Icon(Icons.Default.Settings, contentDescription = "Настройки", tint = RicqMuted)
+                Row(
+                    modifier = Modifier
+                        .padding(start = 18.dp, end = 18.dp, bottom = 18.dp)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(RicqBgDeep.copy(alpha = 0.7f))
+                        .border(1.dp, RicqLine, RoundedCornerShape(16.dp))
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Поиск…",
+                        color = RicqMuted,
+                        modifier = Modifier.weight(1f),
+                        fontSize = 14.sp,
+                    )
+                    Icon(
+                        Icons.Default.Search,
+                        contentDescription = null,
+                        tint = RicqGreen,
+                        modifier = Modifier.size(18.dp),
+                    )
                 }
             }
         }
 
-        Box(Modifier.fillMaxSize()) {
-            when {
-                loading && chats.isEmpty() -> CircularProgressIndicator(
-                    color = RicqGreen,
-                    modifier = Modifier.align(Alignment.Center),
+        item { Spacer(Modifier.height(22.dp)) }
+
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "Недавние чаты",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = RicqInk,
+                    modifier = Modifier.weight(1f),
                 )
-                chats.isEmpty() -> EmptyState(
-                    title = "Пока тихо",
-                    text = error ?: "Здесь появятся диалоги из вашего Telegram.",
-                    modifier = Modifier.align(Alignment.Center),
+                if (chats.isNotEmpty()) {
+                    Text(
+                        text = chats.size.toString(),
+                        color = RicqMuted,
+                        fontSize = 12.sp,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
+                CircleIconButton(
+                    icon = Icons.Default.Refresh,
+                    contentDescription = "Обновить",
+                    onClick = { reload() },
+                    size = 34.dp,
                 )
-                else -> LazyColumn(Modifier.fillMaxSize()) {
-                    if (!error.isNullOrBlank()) {
-                        item {
-                            ErrorText(error, modifier = Modifier.padding(12.dp))
-                        }
-                    }
-                    items(chats, key = { it.id }) { chat ->
-                        ChatRow(
-                            manager = manager,
-                            chat = chat,
-                            onClick = { controller.openChat(chat) },
-                            onLongClick = { menuChat = chat },
-                        )
-                        HorizontalDivider(color = RicqLine)
-                    }
-                    item { Spacer(Modifier.height(16.dp)) }
+            }
+        }
+
+        item { Spacer(Modifier.height(8.dp)) }
+
+        if (!error.isNullOrBlank()) {
+            item {
+                ErrorText(
+                    message = error,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+            }
+        }
+
+        if (loading && chats.isEmpty()) {
+            item {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(120.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(
+                        color = RicqGreen,
+                        strokeWidth = 2.5.dp,
+                        modifier = Modifier.size(28.dp),
+                    )
                 }
             }
         }
+
+        items(chats, key = { it.id }) { chat ->
+            ChatCard(
+                manager = manager,
+                chat = chat,
+                onClick = { controller.openChat(chat) },
+                onLongClick = { menuChat = chat },
+                modifier = Modifier.animateItem(),
+            )
+        }
+
+        if (!loading && chats.isEmpty()) {
+            item {
+                EmptyState(
+                    title = "Пока тихо",
+                    text = error ?: "Здесь появятся диалоги из вашего Telegram.",
+                    modifier = Modifier.padding(top = 24.dp),
+                )
+            }
+        }
+
+        item { Spacer(Modifier.height(12.dp)) }
     }
 
     menuChat?.let { chat ->
@@ -244,74 +500,107 @@ private fun ChatsTab(controller: AppController) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ChatRow(
+private fun ChatCard(
     manager: TelegramManager,
     chat: TgChatItem,
     onClick: () -> Unit,
-    onLongClick: () -> Unit = {},
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = Modifier
+    val hasUnread = chat.unread > 0
+    Surface(
+        modifier = modifier
             .fillMaxWidth()
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(vertical = 4.dp)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+        shape = RoundedCornerShape(22.dp),
+        color = RicqSurface.copy(alpha = 0.82f),
+        border = BorderStroke(
+            1.dp,
+            if (hasUnread) RicqGreen.copy(alpha = 0.30f) else RicqLine,
+        ),
     ) {
-        TgAvatar(manager, chat.photoId, chat.title, size = 56.dp)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = chat.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = RicqInk,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
+        Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(54.dp)
+                    .clip(CircleShape)
+                    .background(RicqBgDeep)
+                    .then(
+                        if (hasUnread) {
+                            Modifier.border(1.5.dp, RicqGreen.copy(alpha = 0.65f), CircleShape)
+                        } else {
+                            Modifier
+                        },
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                TgAvatar(manager, chat.photoId, chat.title, size = 46.dp)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = chat.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = RicqInk,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (chat.isPinned) {
+                        Icon(
+                            Icons.Default.PushPin,
+                            contentDescription = "Закреплён",
+                            tint = RicqGreen,
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                    }
+                    Text(
+                        text = formatTgChatTime(chat.date),
+                        color = RicqMuted,
+                        fontSize = 11.sp,
+                    )
+                }
+                Spacer(Modifier.height(3.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = chat.preview,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = RicqMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
                     if (chat.isMuted) {
+                        Spacer(Modifier.width(6.dp))
                         Icon(
                             Icons.Default.NotificationsOff,
                             contentDescription = "Без звука",
                             tint = RicqMuted,
-                            modifier = Modifier.size(13.dp),
+                            modifier = Modifier.size(14.dp),
                         )
-                        Spacer(Modifier.width(3.dp))
                     }
-                    Text(
-                        text = formatTgChatTime(chat.date),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = RicqMuted,
-                        fontSize = 12.sp,
-                    )
-                }
-            }
-            Spacer(Modifier.height(2.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = chat.preview,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = RicqMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                if (chat.unread > 0) {
-                    Box(
-                        modifier = Modifier
-                            .padding(start = 8.dp)
-                            .size(21.dp)
-                            .clip(CircleShape)
-                            .background(if (chat.isMuted) RicqMuted else RicqGreen),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = if (chat.unread > 99) "99" else chat.unread.toString(),
-                            color = Color.White,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
+                    if (hasUnread) {
+                        Spacer(Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(20.dp)
+                                .clip(CircleShape)
+                                .background(if (chat.isMuted) RicqMuted else RicqGreen),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = if (chat.unread > 99) "99" else chat.unread.toString(),
+                                color = if (chat.isMuted) RicqBgDeep else RicqOnGreen,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
                     }
                 }
             }
@@ -343,8 +632,8 @@ private fun ChatActionsSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color.White,
-        scrimColor = Color.Black.copy(alpha = 0.32f),
+        containerColor = RicqSurface,
+        scrimColor = Color.Black.copy(alpha = 0.55f),
     ) {
         Column(
             modifier = Modifier
@@ -492,13 +781,23 @@ private fun SheetAction(
             .padding(horizontal = 20.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            icon,
-            contentDescription = null,
-            tint = if (danger) RicqRed else RicqGreenDark,
-            modifier = Modifier.size(22.dp),
-        )
-        Spacer(Modifier.width(16.dp))
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(
+                    if (danger) RicqRed.copy(alpha = 0.12f) else RicqGreen.copy(alpha = 0.10f),
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = if (danger) RicqRed else RicqGreen,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Spacer(Modifier.width(14.dp))
         Text(
             text = title,
             style = MaterialTheme.typography.bodyLarge,
@@ -534,66 +833,93 @@ private fun SearchTab(controller: AppController) {
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
-        RicqTopBar(title = "Поиск", subtitle = "чаты, люди и @username")
-        Column(Modifier.padding(16.dp)) {
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                label = { Text("Ник, название или @username") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Text,
-                    imeAction = ImeAction.Search,
-                ),
-                keyboardActions = KeyboardActions(onSearch = { search() }),
-                trailingIcon = {
-                    IconButton(onClick = { search() }) {
-                        Icon(Icons.Default.Search, contentDescription = "Найти", tint = RicqGreen)
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = 14.dp,
+            bottom = 108.dp,
+        ),
+    ) {
+        item {
+            RicqTopBar(
+                title = "Поиск",
+                subtitle = "чаты, люди и @username",
             )
-            Spacer(Modifier.height(10.dp))
-            ErrorText(error)
-            if (searching) {
-                CircularProgressIndicator(
-                    color = RicqGreen,
-                    modifier = Modifier
-                        .padding(top = 12.dp)
-                        .size(24.dp),
+        }
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RicqTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    modifier = Modifier.weight(1f),
+                    placeholder = "Ник, название или @username",
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Text,
+                        imeAction = ImeAction.Search,
+                    ),
+                    keyboardActions = KeyboardActions(onSearch = { search() }),
+                )
+                Spacer(Modifier.width(10.dp))
+                CircleIconButton(
+                    icon = Icons.Default.Search,
+                    contentDescription = "Найти",
+                    onClick = { search() },
+                    filled = true,
+                    size = 52.dp,
                 )
             }
         }
-
-        when {
-            results.isNotEmpty() -> LazyColumn(Modifier.fillMaxSize()) {
-                items(results, key = { it.id }) { chat ->
-                    ChatRow(
-                        manager = manager,
-                        chat = chat,
-                        onClick = { controller.openChat(chat) },
+        item { Spacer(Modifier.height(10.dp)) }
+        if (error != null) {
+            item { ErrorText(error) }
+        }
+        if (searching) {
+            item {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(80.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(
+                        color = RicqGreen,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(24.dp),
                     )
-                    HorizontalDivider(color = RicqLine)
                 }
             }
-            searched && !searching -> EmptyState(
-                title = "Никого не нашли",
-                text = "Попробуйте @username, название чата или имя человека.",
-                modifier = Modifier.weight(1f),
-            )
-            else -> Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    text = "Можно найти человека по @username или открыть публичный канал.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = RicqMuted,
+        }
+
+        if (results.isNotEmpty()) {
+            items(results, key = { it.id }) { chat ->
+                ChatCard(
+                    manager = manager,
+                    chat = chat,
+                    onClick = { controller.openChat(chat) },
+                    onLongClick = {},
+                    modifier = Modifier.animateItem(),
                 )
+            }
+        } else if (searched && !searching) {
+            item {
+                EmptyState(
+                    title = "Никого не нашли",
+                    text = "Попробуйте @username, название чата или имя человека.",
+                    modifier = Modifier.padding(top = 20.dp),
+                )
+            }
+        } else if (!searching) {
+            item {
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = "Можно найти человека по @username или открыть публичный канал.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = RicqMuted,
+                        modifier = Modifier.padding(18.dp),
+                    )
+                }
             }
         }
     }
@@ -611,74 +937,91 @@ private fun ProfileTab(controller: AppController) {
         if (me == null) manager.loadProfile()
     }
 
-    Column(Modifier.fillMaxSize()) {
-        RicqTopBar(
-            title = "Профиль",
-            subtitle = "ваш аккаунт Telegram",
-            actions = {
-                IconButton(onClick = { controller.screen = Screen.Settings }) {
-                    Icon(Icons.Default.Settings, contentDescription = "Настройки", tint = RicqMuted)
-                }
-            },
-        )
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            TgAvatar(
-                manager = manager,
-                photoId = me?.photoId,
-                name = me?.name ?: "RICQ",
-                size = 110.dp,
-            )
-            Spacer(Modifier.height(14.dp))
-            Text(
-                text = me?.name ?: "Загрузка…",
-                style = MaterialTheme.typography.headlineMedium,
-                color = RicqInk,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            )
-            val username = me?.username
-            if (!username.isNullOrBlank()) {
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = "@$username",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = RicqGreenDark,
-                )
-            }
-            val phone = me?.phone
-            if (!phone.isNullOrBlank()) {
-                Spacer(Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = phone,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = RicqMuted,
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = 20.dp,
+            end = 20.dp,
+            top = 14.dp,
+            bottom = 108.dp,
+        ),
+    ) {
+        item {
+            RicqTopBar(
+                title = "Профиль",
+                subtitle = "ваш аккаунт Telegram",
+                actions = {
+                    CircleIconButton(
+                        icon = Icons.Default.Settings,
+                        contentDescription = "Настройки",
+                        onClick = { controller.screen = Screen.Settings },
+                        size = 42.dp,
                     )
-                    IconButton(onClick = {
-                        clipboard.setText(AnnotatedString(phone))
-                    }) {
+                },
+            )
+        }
+        item {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Spacer(Modifier.height(10.dp))
+                Box(
+                    modifier = Modifier
+                        .size(122.dp)
+                        .clip(CircleShape)
+                        .border(1.5.dp, RicqGreen.copy(alpha = 0.55f), CircleShape)
+                        .padding(4.dp),
+                ) {
+                    TgAvatar(
+                        manager = manager,
+                        photoId = me?.photoId,
+                        name = me?.name ?: "RICQ",
+                        size = 114.dp,
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    text = me?.name ?: "Загрузка…",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = RicqInk,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+                val username = me?.username
+                if (!username.isNullOrBlank()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "@$username",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = RicqGreen,
+                    )
+                }
+                val phone = me?.phone
+                if (!phone.isNullOrBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = phone,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = RicqMuted,
+                        )
+                        Spacer(Modifier.width(4.dp))
                         Icon(
                             Icons.Default.ContentCopy,
                             contentDescription = "Скопировать номер",
                             tint = RicqMuted,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier
+                                .size(17.dp)
+                                .clickable { clipboard.setText(AnnotatedString(phone)) },
                         )
                     }
                 }
+                Spacer(Modifier.height(22.dp))
             }
-            Spacer(Modifier.height(16.dp))
-
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = RicqSurface,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(Modifier.padding(16.dp)) {
+        }
+        item {
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(18.dp)) {
                     Text(
                         text = "Аккаунт Telegram",
                         style = MaterialTheme.typography.titleMedium,
@@ -691,41 +1034,79 @@ private fun ProfileTab(controller: AppController) {
                         style = MaterialTheme.typography.bodyMedium,
                         color = RicqMuted,
                     )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = "Соединение: ${if (connection.isBlank()) "online" else connection}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = RicqGreenDark,
-                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(RicqGreen),
+                        )
+                        Spacer(Modifier.width(7.dp))
+                        Text(
+                            text = "Соединение: ${if (connection.isBlank()) "online" else connection}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = RicqGreen,
+                        )
+                    }
                 }
             }
-
-            Spacer(Modifier.height(18.dp))
-            TextButton(onClick = { controller.screen = Screen.Settings }) {
-                Icon(
-                    Icons.Default.Settings,
-                    contentDescription = null,
-                    tint = RicqGreen,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(6.dp))
-                Text("Настройки", color = RicqGreen)
+        }
+        item { Spacer(Modifier.height(18.dp)) }
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                GlassCard(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { controller.screen = Screen.Settings },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Default.Settings,
+                            contentDescription = null,
+                            tint = RicqGreen,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Настройки", color = RicqInk, fontSize = 14.sp)
+                    }
+                }
+                GlassCard(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { showLogout = true },
+                    borderColor = RicqRed.copy(alpha = 0.25f),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Default.Logout,
+                            contentDescription = null,
+                            tint = RicqRed,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Выйти", color = RicqRed, fontSize = 14.sp)
+                    }
+                }
             }
-            TextButton(onClick = { showLogout = true }) {
-                Icon(
-                    Icons.Default.Logout,
-                    contentDescription = null,
-                    tint = RicqRed,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(6.dp))
-                Text("Выйти из Telegram", color = RicqRed)
-            }
-            Spacer(Modifier.weight(1f))
+        }
+        item { Spacer(Modifier.height(24.dp)) }
+        item {
             Text(
                 text = "RICQ ${com.ricq.app.BuildConfig.VERSION_NAME}",
                 style = MaterialTheme.typography.bodyMedium,
                 color = RicqMuted,
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
         }
     }
