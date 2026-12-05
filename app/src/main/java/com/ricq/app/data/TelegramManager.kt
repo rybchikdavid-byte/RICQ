@@ -836,23 +836,24 @@ class TelegramManager(
         userId: Long,
         protocol: TdApi.CallProtocol,
         isVideo: Boolean,
-    ): TdApi.Call? {
+    ): Int? {
         val td = client ?: return null
         return try {
-            td.send(TdApi.CreateCall(userId, protocol, isVideo))
+            td.send(TdApi.CreateCall(userId, protocol, isVideo)).id
         } catch (e: Exception) {
             _error.value = tgError(e)
             null
         }
     }
 
-    suspend fun acceptCall(callId: Int, protocol: TdApi.CallProtocol): TdApi.Call? {
-        val td = client ?: return null
+    suspend fun acceptCall(callId: Int, protocol: TdApi.CallProtocol): Boolean {
+        val td = client ?: return false
         return try {
             td.send(TdApi.AcceptCall(callId, protocol))
+            true
         } catch (e: Exception) {
             _error.value = tgError(e)
-            null
+            false
         }
     }
 

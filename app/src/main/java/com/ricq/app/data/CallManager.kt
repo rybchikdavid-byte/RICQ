@@ -290,15 +290,13 @@ class CallManager(
                 finish("Звонки недоступны на этом устройстве")
                 return@launch
             }
-            val call = telegram.createCall(userId, protocol, video)
-            if (call == null) {
+            val id = telegram.createCall(userId, protocol, video)
+            if (id == null) {
                 finish("Не удалось начать звонок")
                 return@launch
             }
-            callId = call.id
-            isVideo = call.isVideo
-            updateState { it.copy(callId = call.id, isVideo = call.isVideo) }
-            onCall(call)
+            callId = id
+            updateState { it.copy(callId = id) }
         }
     }
 
@@ -323,12 +321,9 @@ class CallManager(
                 finish("Звонки недоступны на этом устройстве")
                 return@launch
             }
-            val call = telegram.acceptCall(callId, protocol)
-            if (call == null) {
+            val accepted = telegram.acceptCall(callId, protocol)
+            if (!accepted) {
                 finish("Не удалось принять звонок")
-            } else {
-                isVideo = call.isVideo
-                updateState { it.copy(isVideo = call.isVideo) }
             }
         }
     }
