@@ -70,50 +70,53 @@ fun RicqRoot(controller: AppController) {
     val status by controller.telegram.status.collectAsState()
     val screen = controller.screen
 
-    AnimatedContent(
-        targetState = screen,
-        transitionSpec = {
-            if (!controller.animationsEnabled) {
-                EnterTransition.None togetherWith ExitTransition.None
-            } else {
-                (
-                    fadeIn(tween(300)) +
-                        scaleIn(initialScale = 0.985f, animationSpec = tween(340))
-                    ) togetherWith fadeOut(tween(180))
-            }
-        },
-        modifier = Modifier.fillMaxSize(),
-        label = "screens",
-    ) { current ->
-        MotionBlurIn(enabled = controller.motionBlurEnabled) {
-            when (current) {
-                Screen.Loading -> SplashScreen()
-                Screen.Setup -> SetupScreen(controller)
-                Screen.Settings -> {
-                    BackHandler { controller.screen = Screen.Home }
-                    if (status == TgStatus.Ready) {
-                        SettingsScreen(controller)
-                    } else {
-                        AuthGate(controller, status)
-                    }
+    Box(Modifier.fillMaxSize()) {
+        AnimatedContent(
+            targetState = screen,
+            transitionSpec = {
+                if (!controller.animationsEnabled) {
+                    EnterTransition.None togetherWith ExitTransition.None
+                } else {
+                    (
+                        fadeIn(tween(300)) +
+                            scaleIn(initialScale = 0.985f, animationSpec = tween(340))
+                        ) togetherWith fadeOut(tween(180))
                 }
-                Screen.Home -> {
-                    if (status == TgStatus.Ready) {
-                        HomeScreen(controller)
-                    } else {
-                        AuthGate(controller, status)
+            },
+            modifier = Modifier.fillMaxSize(),
+            label = "screens",
+        ) { current ->
+            MotionBlurIn(enabled = controller.motionBlurEnabled) {
+                when (current) {
+                    Screen.Loading -> SplashScreen()
+                    Screen.Setup -> SetupScreen(controller)
+                    Screen.Settings -> {
+                        BackHandler { controller.screen = Screen.Home }
+                        if (status == TgStatus.Ready) {
+                            SettingsScreen(controller)
+                        } else {
+                            AuthGate(controller, status)
+                        }
                     }
-                }
-                is Screen.Chat -> {
-                    BackHandler { controller.leaveChat() }
-                    if (status == TgStatus.Ready) {
-                        ChatScreen(controller, current)
-                    } else {
-                        AuthGate(controller, status)
+                    Screen.Home -> {
+                        if (status == TgStatus.Ready) {
+                            HomeScreen(controller)
+                        } else {
+                            AuthGate(controller, status)
+                        }
+                    }
+                    is Screen.Chat -> {
+                        BackHandler { controller.leaveChat() }
+                        if (status == TgStatus.Ready) {
+                            ChatScreen(controller, current)
+                        } else {
+                            AuthGate(controller, status)
+                        }
                     }
                 }
             }
         }
+        CallOverlay(controller)
     }
 }
 

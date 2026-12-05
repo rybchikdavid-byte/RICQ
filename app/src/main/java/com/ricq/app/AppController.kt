@@ -6,10 +6,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.ricq.app.data.AppPrefs
 import com.ricq.app.data.AudioRecorder
+import com.ricq.app.data.CallManager
 import com.ricq.app.data.SoundPlayer
 import com.ricq.app.data.TelegramManager
 import com.ricq.app.data.TgChatItem
-import com.ricq.app.data.TgStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -35,6 +35,7 @@ class AppController(val app: Application) {
     val sounds = SoundPlayer(app)
     val recorder = AudioRecorder(app)
     val telegram = TelegramManager(app, prefs)
+    val calls = CallManager(app, prefs, telegram)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -61,13 +62,6 @@ class AppController(val app: Application) {
 
     init {
         scope.launch {
-            telegram.status.collect { status ->
-                if (status == TgStatus.Ready && prefs.soundEnabled) {
-                    sounds.welcome()
-                }
-            }
-        }
-        scope.launch {
             telegram.incoming.collect { chatId ->
                 if (prefs.soundEnabled && chatId != activeChatId) {
                     sounds.incoming()
@@ -77,6 +71,7 @@ class AppController(val app: Application) {
     }
 
     fun bootstrap() {
+        if (prefs.soundEnabled) sounds.startup()
         if (!telegram.hasCredentials()) {
             screen = Screen.Setup
             return

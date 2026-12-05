@@ -3,6 +3,7 @@ package com.ricq.app.ui
 import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.media.MediaPlayer
 import android.net.Uri
 import android.widget.Toast
@@ -44,6 +45,7 @@ import androidx.compose.material.icons.filled.Photo
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -77,6 +79,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
+import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 import com.airbnb.lottie.compose.LottieAnimation
 import com.airbnb.lottie.compose.LottieCompositionSpec
@@ -133,6 +136,71 @@ fun ChatScreen(controller: AppController, target: Screen.Chat) {
     var recording by remember { mutableStateOf(false) }
     var recordSeconds by remember { mutableStateOf(0) }
     var lastMarked by remember { mutableStateOf(0L) }
+    var pendingVideo by remember { mutableStateOf<Boolean?>(null) }
+
+    fun startCall(video: Boolean) {
+        showCall = false
+        scope.launch {
+            val userId = manager.privateUserId(target.id)
+            if (userId == null) {
+                Toast.makeText(
+                    context,
+                    "Не удалось определить собеседника",
+                    Toast.LENGTH_SHORT,
+                ).show()
+                return@launch
+            }
+            controller.calls.startOutgoing(
+                userId = userId,
+                peerName = target.title,
+                peerPhotoId = target.photoId,
+                video = video,
+            )
+        }
+    }
+
+    val callPermissions = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) { result ->
+        val video = pendingVideo ?: return@rememberLauncherForActivityResult
+        pendingVideo = null
+        val mic = result[Manifest.permission.RECORD_AUDIO]
+            ?: hasCallPermission(context, Manifest.permission.RECORD_AUDIO)
+        val camera = result[Manifest.permission.CAMERA]
+            ?: hasCallPermission(context, Manifest.permission.CAMERA)
+        if (!mic) {
+            Toast.makeText(
+                context,
+                "Без микрофона звонок невозможен",
+                Toast.LENGTH_LONG,
+            ).show()
+            return@rememberLauncherForActivityResult
+        }
+        if (video && !camera) {
+            Toast.makeText(
+                context,
+                "Камера недоступна — звонок пойдёт со звуком",
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+        startCall(video && camera)
+    }
+
+    fun requestCall(video: Boolean) {
+        val needed = mutableListOf<String>()
+        if (!hasCallPermission(context, Manifest.permission.RECORD_AUDIO)) {
+            needed.add(Manifest.permission.RECORD_AUDIO)
+        }
+        if (video && !hasCallPermission(context, Manifest.permission.CAMERA)) {
+            needed.add(Manifest.permission.CAMERA)
+        }
+        if (needed.isEmpty()) {
+            startCall(video)
+        } else {
+            pendingVideo = video
+            callPermissions.launch(needed.toTypedArray())
+        }
+    }
 
     DisposableEffect(target.id) {
         controller.activeChatId = target.id
@@ -535,21 +603,41 @@ fun ChatScreen(controller: AppController, target: Screen.Chat) {
     }
 
     if (showCall) {
-        AlertDialog(
-            onDismissRequest = { showCall = false },
-            title = { Text("Звонки в RICQ") },
-            text = {
-                Text(
-                    "Аудио- и видеозвонки через Telegram появятся в следующем обновлении. " +
-                        "Сообщения, фото, файлы и голосовые уже работают.",
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { showCall = false }) {
-                    Text("Понятно", color = RicqGreen)
+        Dialog(onDismissRequest = { showCall = false }) {
+            Surface(
+                shape = RoundedCornerShape(26.dp),
+                color = RicqSurface,
+                border = BorderStroke(1.dp, RicqLine),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(Modifier.padding(20.dp)) {
+                    Text(
+                        text = "Позвонить",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = RicqInk,
+                    )
+                    Text(
+                        text = target.title,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = RicqMuted,
+                    )
+                    Spacer(Modifier.height(18.dp))
+                    CallOption(
+                        title = "Аудиозвонок",
+                        subtitle = "Голосовой звонок Telegram",
+                        icon = Icons.Default.Call,
+                        onClick = { requestCall(false) },
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    CallOption(
+                        title = "Видеозвонок",
+                        subtitle = "Со звуком и камерой",
+                        icon = Icons.Default.Videocam,
+                        onClick = { requestCall(true) },
+                    )
                 }
-            },
-        )
+            }
+        }
     }
 
     if (viewerPath != null) {
@@ -635,6 +723,45 @@ private fun AttachOption(
             Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = RicqMuted)
         }
     }
+}
+
+@Composable
+private fun CallOption(
+    title: String,
+    subtitle: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(RicqMint.copy(alpha = 0.35f))
+            .border(1.dp, RicqLine, RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(46.dp)
+                .clip(CircleShape)
+                .background(RicqGreen.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = null, tint = RicqGreen)
+        }
+        Spacer(Modifier.width(14.dp))
+        Column {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = RicqInk)
+            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = RicqMuted)
+        }
+    }
+}
+
+private fun hasCallPermission(context: Context, permission: String): Boolean {
+    return ContextCompat.checkSelfPermission(context, permission) ==
+        PackageManager.PERMISSION_GRANTED
 }
 
 @Composable

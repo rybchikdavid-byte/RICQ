@@ -27,8 +27,8 @@ android {
         applicationId = "com.ricq.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.3.0"
+        versionCode = 6
+        versionName = "0.4.0"
 
         vectorDrawables { useSupportLibrary = true }
 
@@ -101,4 +101,5 @@ dependencies {
 
     implementation("io.github.tdlib-android:core:0.1.3")
     implementation("io.github.tdlib-android:ktx:0.1.3")
+    implementation("io.github.pytgcalls:ntgcalls:3.0.0")
 }

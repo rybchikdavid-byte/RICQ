@@ -57,6 +57,9 @@ class TelegramManager(
     private val _incoming = MutableSharedFlow<Long>(extraBufferCapacity = 32)
     val incoming: SharedFlow<Long> = _incoming
 
+    private val _callUpdates = MutableSharedFlow<TdApi.Update>(extraBufferCapacity = 64)
+    val callUpdates: SharedFlow<TdApi.Update> = _callUpdates
+
     fun apiId(): Int =
         (prefs.apiId.ifBlank { BuildConfig.TELEGRAM_API_ID })
             .trim()
@@ -165,6 +168,9 @@ class TelegramManager(
                     _incoming.tryEmit(message.chatId)
                 }
             }
+            is TdApi.UpdateCall,
+            is TdApi.UpdateNewCallSignalingData,
+            -> _callUpdates.tryEmit(update)
             is TdApi.UpdateFile -> {
                 val file = update.file
                 if (file.local.isDownloadingCompleted && file.local.path.isNotBlank()) {
@@ -801,6 +807,89 @@ class TelegramManager(
             compareByDescending<TgChatItem> { it.isPinned }.thenByDescending { it.date },
         )
         return result
+    }
+
+    suspend fun peerProfile(userId: Long): TgProfile? {
+        val td = client ?: return null
+        return try {
+            val user = td.send(TdApi.GetUser(userId))
+            users[user.id] = user
+            toProfile(user)
+        } catch (e: Exception) {
+            _error.value = tgError(e)
+            null
+        }
+    }
+
+    suspend fun privateUserId(chatId: Long): Long? {
+        val td = client ?: return null
+        return try {
+            val chat = td.send(TdApi.GetChat(chatId))
+            (chat.type as? TdApi.ChatTypePrivate)?.userId
+        } catch (e: Exception) {
+            _error.value = tgError(e)
+            null
+        }
+    }
+
+    suspend fun createCall(
+        userId: Long,
+        protocol: TdApi.CallProtocol,
+        isVideo: Boolean,
+    ): TdApi.Call? {
+        val td = client ?: return null
+        return try {
+            td.send(TdApi.CreateCall(userId, protocol, isVideo))
+        } catch (e: Exception) {
+            _error.value = tgError(e)
+            null
+        }
+    }
+
+    suspend fun acceptCall(callId: Int, protocol: TdApi.CallProtocol): TdApi.Call? {
+        val td = client ?: return null
+        return try {
+            td.send(TdApi.AcceptCall(callId, protocol))
+        } catch (e: Exception) {
+            _error.value = tgError(e)
+            null
+        }
+    }
+
+    suspend fun discardCall(
+        callId: Int,
+        isDisconnected: Boolean,
+        duration: Int,
+        isVideo: Boolean,
+    ): Boolean {
+        val td = client ?: return false
+        return try {
+            td.send(
+                TdApi.DiscardCall(
+                    callId,
+                    isDisconnected,
+                    "",
+                    duration,
+                    isVideo,
+                    0L,
+                ),
+            )
+            true
+        } catch (e: Exception) {
+            _error.value = tgError(e)
+            false
+        }
+    }
+
+    suspend fun sendCallSignaling(callId: Int, data: ByteArray): Boolean {
+        val td = client ?: return false
+        return try {
+            td.send(TdApi.SendCallSignalingData(callId, data))
+            true
+        } catch (e: Exception) {
+            _error.value = tgError(e)
+            false
+        }
     }
 
     private fun tgError(error: Throwable): String {
