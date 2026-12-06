@@ -107,9 +107,38 @@ class CallManager(
     private var lastRemoteAt = 0L
     private var lastLocalAt = 0L
 
+    private var notificationKey: String? = null
+
     init {
+        // libwebrtc needs the Android application context before any audio or
+        // camera device is opened; ntgcalls does not set it itself.
+        runCatching {
+            val utils = Class.forName("org.webrtc.ContextUtils")
+            utils.getMethod("initialize", Context::class.java)
+                .invoke(null, context.applicationContext)
+        }.onFailure { Log.w(TAG, "webrtc context init failed", it) }
         scope.launch {
             telegram.callUpdates.collect { update -> handleUpdate(update) }
+        }
+        scope.launch {
+            _state.collect { syncNotification(it) }
+        }
+    }
+
+    private fun syncNotification(state: CallUiState?) {
+        val key = when {
+            state == null -> "none"
+            state.phase == CallPhase.Ended -> "ended"
+            state.phase == CallPhase.Incoming -> "in:${state.userId}:${state.isVideo}:${state.name}"
+            else -> "call:${state.userId}:${state.isVideo}:${state.name}"
+        }
+        if (key == notificationKey) return
+        notificationKey = key
+        when {
+            state == null || state.phase == CallPhase.Ended -> CallService.stop(context)
+            state.phase == CallPhase.Incoming ->
+                CallService.incoming(context, state.name, state.isVideo)
+            else -> CallService.start(context, state.name, state.isVideo)
         }
     }
 
@@ -812,7 +841,7 @@ class CallManager(
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                 .build()
             player.setAudioAttributes(attributes)
-            context.assets.openFd("sounds/ring.wav").use { descriptor ->
+            context.resources.openRawResourceFd(R.raw.ringback).use { descriptor ->
                 player.setDataSource(
                     descriptor.fileDescriptor,
                     descriptor.startOffset,
@@ -820,7 +849,7 @@ class CallManager(
                 )
             }
             player.isLooping = true
-            player.setVolume(0.6f, 0.6f)
+            player.setVolume(0.85f, 0.85f)
             player.prepare()
             player.start()
             outgoingRing = player

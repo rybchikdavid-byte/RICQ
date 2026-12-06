@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.MediaPlayer
 import android.net.Uri
+import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -194,6 +195,12 @@ fun ChatScreen(controller: AppController, target: Screen.Chat) {
         }
         if (video && !hasCallPermission(context, Manifest.permission.CAMERA)) {
             needed.add(Manifest.permission.CAMERA)
+        }
+        if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !hasCallPermission(context, Manifest.permission.POST_NOTIFICATIONS)
+        ) {
+            needed.add(Manifest.permission.POST_NOTIFICATIONS)
         }
         if (needed.isEmpty()) {
             startCall(video)

@@ -116,6 +116,12 @@ fun CallOverlay(controller: AppController) {
         if (state.isVideo && !hasPermission(context, Manifest.permission.CAMERA)) {
             needed.add(Manifest.permission.CAMERA)
         }
+        if (
+            android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
+            !hasPermission(context, Manifest.permission.POST_NOTIFICATIONS)
+        ) {
+            needed.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
         if (needed.isEmpty()) {
             controller.calls.accept()
         } else {
